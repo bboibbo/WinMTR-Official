@@ -16,6 +16,9 @@
 #include "WinMTRDialog.h"
 #include <string>
 
+// Generic string that follows the build's character set.
+typedef std::basic_string<TCHAR> tstring;
+
 
 //*****************************************************************************
 // CLASS:  WinMTRMain
@@ -34,8 +37,8 @@ public:
 
 private:
 	void	ParseCommandLineParams(LPTSTR cmd, WinMTRDialog *wmtrdlg);
-	int		GetParamValue(LPTSTR cmd, char * param, char sparam, char *value);
-	int		GetHostNameParamValue(LPTSTR cmd, std::string& value);
+	int		GetParamValue(LPTSTR cmd, const TCHAR * param, TCHAR sparam, TCHAR *value);
+	int		GetHostNameParamValue(LPTSTR cmd, tstring& value);
 
 };
 

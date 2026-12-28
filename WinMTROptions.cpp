@@ -55,23 +55,23 @@ void WinMTROptions::DoDataExchange(CDataExchange* pDX)
 //
 // 
 //*****************************************************************************
-BOOL WinMTROptions::OnInitDialog() 
+BOOL WinMTROptions::OnInitDialog()
 {
 	CDialog::OnInitDialog();
-	
-	char strtmp[20];
-	
-	sprintf(strtmp, "%.1f", interval);
+
+	TCHAR strtmp[20];
+
+	_stprintf(strtmp, _T("%.1f"), interval);
 	m_editInterval.SetWindowText(strtmp);
-	
-	sprintf(strtmp, "%d", pingsize);
+
+	_stprintf(strtmp, _T("%d"), pingsize);
 	m_editSize.SetWindowText(strtmp);
-	
-	sprintf(strtmp, "%d", maxLRU);
+
+	_stprintf(strtmp, _T("%d"), maxLRU);
 	m_editMaxLRU.SetWindowText(strtmp);
 
 	m_checkDNS.SetCheck(useDNS);
-	
+
 	m_editInterval.SetFocus();
 	return FALSE;
 }
@@ -84,18 +84,18 @@ BOOL WinMTROptions::OnInitDialog()
 //*****************************************************************************
 void WinMTROptions::OnOK()
 {
-	char tmpstr[20];
+	TCHAR tmpstr[20];
 
 	useDNS = m_checkDNS.GetCheck();
 
 	m_editInterval.GetWindowText(tmpstr, 20);
-	interval = ClampInterval((float)atof(tmpstr));
+	interval = ClampInterval((float)_tstof(tmpstr));
 
 	m_editSize.GetWindowText(tmpstr, 20);
-	pingsize = ClampPingSize(atoi(tmpstr));
+	pingsize = ClampPingSize(_ttoi(tmpstr));
 
 	m_editMaxLRU.GetWindowText(tmpstr, 20);
-	maxLRU = ClampMaxLRU(atoi(tmpstr));
+	maxLRU = ClampMaxLRU(_ttoi(tmpstr));
 
 	CDialog::OnOK();
 }

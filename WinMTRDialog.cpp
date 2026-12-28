@@ -16,7 +16,7 @@
 #ifdef _DEBUG
 #define TRACE_MSG(msg)										\
 	{														\
-	std::ostringstream dbg_msg(std::ostringstream::out);	\
+	std::wostringstream dbg_msg(std::wostringstream::out);	\
 	dbg_msg << msg << std::endl;							\
 	OutputDebugString(dbg_msg.str().c_str());				\
 	}
@@ -48,6 +48,7 @@ BEGIN_MESSAGE_MAP(WinMTRDialog, CDialog)
 	ON_BN_CLICKED(ID_CHTC, OnCHTC)
 	ON_BN_CLICKED(ID_EXPT, OnEXPT)
 	ON_BN_CLICKED(ID_EXPH, OnEXPH)
+	ON_BN_CLICKED(ID_EXPC, OnEXPC)
 	ON_NOTIFY(NM_DBLCLK, IDC_LIST_MTR, OnDblclkList)
 	ON_CBN_SELCHANGE(IDC_COMBO_HOST, &WinMTRDialog::OnCbnSelchangeComboHost)
 	ON_CBN_SELENDOK(IDC_COMBO_HOST, &WinMTRDialog::OnCbnSelendokComboHost)
@@ -109,6 +110,7 @@ void WinMTRDialog::DoDataExchange(CDataExchange* pDX)
 	DDX_Control(pDX, IDC_STATICJ, m_staticJ);
 	DDX_Control(pDX, ID_EXPH, m_buttonExpH);
 	DDX_Control(pDX, ID_EXPT, m_buttonExpT);
+	DDX_Control(pDX, ID_EXPC, m_buttonExpC);
 }
 
 
@@ -122,19 +124,18 @@ BOOL WinMTRDialog::OnInitDialog()
 	CDialog::OnInitDialog();
 
 	#ifndef  _WIN64
-	char caption[] = {"WinMTR v0.92 32 bit by Appnor MSP - www.winmtr.net"};
+	SetWindowText(_T("WinMTR v0.92 32 bit by Appnor MSP - www.winmtr.net"));
 	#else
-	char caption[] = {"WinMTR v0.92 64 bit by Appnor MSP - www.winmtr.net"};
+	SetWindowText(_T("WinMTR v0.92 64 bit by Appnor MSP - www.winmtr.net"));
 	#endif
 
 	SetTimer(1, WINMTR_DIALOG_TIMER, NULL);
-	SetWindowText(caption);
 
 	SetIcon(m_hIcon, TRUE);			
 	SetIcon(m_hIcon, FALSE);
 	
 	if(!statusBar.Create( this ))
-		AfxMessageBox("Error creating status bar");
+		AfxMessageBox(_T("Error creating status bar"));
 	statusBar.GetStatusBarCtrl().SetMinHeight(23);
 		
 	UINT sbi[1];
@@ -232,9 +233,9 @@ BOOL WinMTRDialog::InitRegistry()
 	if( r != ERROR_SUCCESS)
 		return FALSE;
 
-	RegSetValueEx(hKey,"Version", 0, REG_SZ, (const unsigned char *)WINMTR_VERSION, (DWORD)strlen(WINMTR_VERSION)+1);
-	RegSetValueEx(hKey,"License", 0, REG_SZ, (const unsigned char *)WINMTR_LICENSE, (DWORD)strlen(WINMTR_LICENSE)+1);
-	RegSetValueEx(hKey,"HomePage", 0, REG_SZ, (const unsigned char *)WINMTR_HOMEPAGE, (DWORD)strlen(WINMTR_HOMEPAGE)+1);
+	RegSetValueEx(hKey,_T("Version"), 0, REG_SZ, (const unsigned char *)WINMTR_VERSION, (DWORD)(_tcslen(WINMTR_VERSION)+1)*sizeof(TCHAR));
+	RegSetValueEx(hKey,_T("License"), 0, REG_SZ, (const unsigned char *)WINMTR_LICENSE, (DWORD)(_tcslen(WINMTR_LICENSE)+1)*sizeof(TCHAR));
+	RegSetValueEx(hKey,_T("HomePage"), 0, REG_SZ, (const unsigned char *)WINMTR_HOMEPAGE, (DWORD)(_tcslen(WINMTR_HOMEPAGE)+1)*sizeof(TCHAR));
 
 	r = RegCreateKeyEx(	HKEY_CURRENT_USER,
 					"Software\\WinMTR\\Config",
@@ -251,33 +252,33 @@ BOOL WinMTRDialog::InitRegistry()
 	}
 
 	value_size = sizeof(DWORD);
-	if(RegQueryValueEx(hKey_v, "PingSize", 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
+	if(RegQueryValueEx(hKey_v, _T("PingSize"), 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
 		tmp_dword = pingsize;
-		RegSetValueEx(hKey_v,"PingSize", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+		RegSetValueEx(hKey_v,_T("PingSize"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 	} else {
 		if(!hasPingsizeFromCmdLine) pingsize = ClampPingSize((int)tmp_dword);
 	}
 
 	value_size = sizeof(DWORD);
-	if(RegQueryValueEx(hKey_v, "MaxLRU", 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
+	if(RegQueryValueEx(hKey_v, _T("MaxLRU"), 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
 		tmp_dword = maxLRU;
-		RegSetValueEx(hKey_v,"MaxLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+		RegSetValueEx(hKey_v,_T("MaxLRU"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 	} else {
 		if(!hasMaxLRUFromCmdLine) maxLRU = ClampMaxLRU((int)tmp_dword);
 	}
 
 	value_size = sizeof(DWORD);
-	if(RegQueryValueEx(hKey_v, "UseDNS", 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
+	if(RegQueryValueEx(hKey_v, _T("UseDNS"), 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
 		tmp_dword = useDNS ? 1 : 0;
-		RegSetValueEx(hKey_v,"UseDNS", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+		RegSetValueEx(hKey_v,_T("UseDNS"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 	} else {
 		if(!hasUseDNSFromCmdLine) useDNS = (BOOL)tmp_dword;
 	}
 
 	value_size = sizeof(DWORD);
-	if(RegQueryValueEx(hKey_v, "Interval", 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
+	if(RegQueryValueEx(hKey_v, _T("Interval"), 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
 		tmp_dword = (DWORD)(interval * 1000);
-		RegSetValueEx(hKey_v,"Interval", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+		RegSetValueEx(hKey_v,_T("Interval"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 	} else {
 		if(!hasIntervalFromCmdLine) interval = ClampInterval((float)tmp_dword / 1000.0);
 	}
@@ -297,24 +298,26 @@ BOOL WinMTRDialog::InitRegistry()
 		return FALSE;
 	}
 	value_size = sizeof(DWORD);
-	if(RegQueryValueEx(hKey_v, "NrLRU", 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
+	if(RegQueryValueEx(hKey_v, _T("NrLRU"), 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
 		tmp_dword = nrLRU;
-		RegSetValueEx(hKey_v,"NrLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+		RegSetValueEx(hKey_v,_T("NrLRU"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 	} else {
-		char key_name[20];
-		unsigned char str_host[256];
+		TCHAR key_name[20];
+		TCHAR str_host[256];
 		nrLRU = (int)tmp_dword;
 		if(nrLRU < 0 || nrLRU > 1000) nrLRU = 0;
 		for(int i=0;i<maxLRU;i++) {
-			sprintf(key_name,"Host%d", i+1);
-			value_size = sizeof(str_host) - 1;
-			if(RegQueryValueEx(hKey_v, key_name, 0, NULL, str_host, &value_size) == ERROR_SUCCESS) {
-				str_host[value_size < sizeof(str_host) ? value_size : sizeof(str_host) - 1] = '\0';
+			_stprintf(key_name,_T("Host%d"), i+1);
+			value_size = sizeof(str_host) - sizeof(TCHAR);
+			if(RegQueryValueEx(hKey_v, key_name, 0, NULL, (LPBYTE)str_host, &value_size) == ERROR_SUCCESS) {
+				DWORD nchars = value_size / sizeof(TCHAR);
+				if(nchars >= sizeof(str_host)/sizeof(TCHAR)) nchars = sizeof(str_host)/sizeof(TCHAR) - 1;
+				str_host[nchars] = _T('\0');
 				m_comboHost.AddString((CString)str_host);
 			}
 		}
 	}
-	m_comboHost.AddString(CString((LPCSTR)IDS_STRING_CLEAR_HISTORY));
+	m_comboHost.AddString(CString(MAKEINTRESOURCE(IDS_STRING_CLEAR_HISTORY)));
 	RegCloseKey(hKey_v);
 	RegCloseKey(hKey);
 	return TRUE;
@@ -451,8 +454,8 @@ void WinMTRDialog::OnDblclkList(NMHDR* pNMHDR, LRESULT* pResult)
 			WinMTRProperties wmtrprop;
 
 			if(wmtrnet->GetAddr(nItem)==0) {
-				strcpy(wmtrprop.host,"");
-				strcpy(wmtrprop.ip,"");
+				_tcscpy(wmtrprop.host,_T(""));
+				_tcscpy(wmtrprop.ip,_T(""));
 				wmtrnet->GetName(nItem, wmtrprop.comment);
 
 				wmtrprop.pck_loss = wmtrprop.pck_sent = wmtrprop.pck_recv = 0;
@@ -462,13 +465,13 @@ void WinMTRDialog::OnDblclkList(NMHDR* pNMHDR, LRESULT* pResult)
 			} else {
 				wmtrnet->GetName(nItem, wmtrprop.host);
 				int addr = wmtrnet->GetAddr(nItem);
-				sprintf (	wmtrprop.ip , "%d.%d.%d.%d", 
+				_stprintf (	wmtrprop.ip , _T("%d.%d.%d.%d"), 
 							(addr >> 24) & 0xff, 
 							(addr >> 16) & 0xff, 
 							(addr >> 8) & 0xff, 
 							addr & 0xff
 				);
-				strcpy(wmtrprop.comment , "Host alive.");
+				_tcscpy(wmtrprop.comment , _T("Host alive."));
 
 				wmtrprop.ping_avrg = (float)wmtrnet->GetAvg(nItem); 
 				wmtrprop.ping_last = (float)wmtrnet->GetLast(nItem); 
@@ -493,8 +496,8 @@ void WinMTRDialog::OnDblclkList(NMHDR* pNMHDR, LRESULT* pResult)
 void WinMTRDialog::SetHostName(const char *host)
 {
 	m_autostart = 1;
-	strncpy(msz_defaulthostname,host,sizeof(msz_defaulthostname)-1);
-	msz_defaulthostname[sizeof(msz_defaulthostname)-1] = '\0';
+	_tcsncpy(msz_defaulthostname,host,sizeof(msz_defaulthostname)/sizeof(TCHAR)-1);
+	msz_defaulthostname[sizeof(msz_defaulthostname)/sizeof(TCHAR)-1] = _T('\0');
 }
 
 
@@ -559,7 +562,7 @@ void WinMTRDialog::OnRestart()
 		sHost.TrimLeft();
       
 		if(sHost.IsEmpty()) {
-			AfxMessageBox("No host specified!");
+			AfxMessageBox(_T("No host specified!"));
 			m_comboHost.SetFocus();
 			return ;
 		}
@@ -574,17 +577,17 @@ void WinMTRDialog::OnRestart()
 
 				HKEY hKey;
 				DWORD tmp_dword;
-				char key_name[20];
+				TCHAR key_name[20];
 
 				if(RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\WinMTR\\LRU", 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
 					if(nrLRU >= maxLRU)
 						nrLRU = 0;
 
 					nrLRU++;
-					sprintf(key_name, "Host%d", nrLRU);
-					RegSetValueEx(hKey,key_name, 0, REG_SZ, (const unsigned char *)(LPCTSTR)sHost, (DWORD)strlen((LPCTSTR)sHost)+1);
+					_stprintf(key_name, _T("Host%d"), nrLRU);
+					RegSetValueEx(hKey,key_name, 0, REG_SZ, (const unsigned char *)(LPCTSTR)sHost, (DWORD)(_tcslen((LPCTSTR)sHost)+1)*sizeof(TCHAR));
 					tmp_dword = nrLRU;
-					RegSetValueEx(hKey,"NrLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+					RegSetValueEx(hKey,_T("NrLRU"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 					RegCloseKey(hKey);
 				}
 			}
@@ -619,28 +622,28 @@ void WinMTRDialog::OnOptions()
 
 		HKEY hKey;
 		DWORD tmp_dword;
-		char key_name[20];
+		TCHAR key_name[20];
 
 		if(RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\WinMTR\\Config", 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
 			tmp_dword = pingsize;
-			RegSetValueEx(hKey,"PingSize", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+			RegSetValueEx(hKey,_T("PingSize"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 			tmp_dword = maxLRU;
-			RegSetValueEx(hKey,"MaxLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+			RegSetValueEx(hKey,_T("MaxLRU"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 			tmp_dword = useDNS ? 1 : 0;
-			RegSetValueEx(hKey,"UseDNS", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+			RegSetValueEx(hKey,_T("UseDNS"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 			tmp_dword = (DWORD)(interval * 1000);
-			RegSetValueEx(hKey,"Interval", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+			RegSetValueEx(hKey,_T("Interval"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 			RegCloseKey(hKey);
 		}
 		if(maxLRU<nrLRU) {
 			if(RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\WinMTR\\LRU", 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
 				for(int i = maxLRU; i<=nrLRU; i++) {
-						sprintf(key_name, "Host%d", i);
+						_stprintf(key_name, _T("Host%d"), i);
 						RegDeleteValue(hKey,key_name);
 				}
 				nrLRU = maxLRU;
 				tmp_dword = nrLRU;
-				RegSetValueEx(hKey,"NrLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+				RegSetValueEx(hKey,_T("NrLRU"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 				RegCloseKey(hKey);
 			}
 		}
@@ -649,164 +652,185 @@ void WinMTRDialog::OnOptions()
 
 
 //*****************************************************************************
-// WinMTRDialog::OnCTTC
+// WinMTRDialog::BuildTextReport
 //
-// 
+// Builds the classic WinMTR statistics table as plain text.
 //*****************************************************************************
-void WinMTRDialog::OnCTTC() 
-{	
-	char buf[255], t_buf[1000], f_buf[255*100];
-	
-	int nh = wmtrnet->GetMax();
-	
-	strcpy(f_buf,  "|------------------------------------------------------------------------------------------|\r\n");
-	sprintf(t_buf, "|                                      WinMTR statistics                                   |\r\n");
-	strcat(f_buf, t_buf);
-	sprintf(t_buf, "|                       Host              -   %%  | Sent | Recv | Best | Avrg | Wrst | Last |\r\n" ); 
-	strcat(f_buf, t_buf);
-	sprintf(t_buf, "|------------------------------------------------|------|------|------|------|------|------|\r\n" ); 
-	strcat(f_buf, t_buf);
-
-	for(int i=0;i <nh ; i++) {
-		wmtrnet->GetName(i, buf);
-		if(strcmp(buf,"")==0) strcpy(buf,"No response from host");
-		
-		sprintf(t_buf, "|%40s - %4d | %4d | %4d | %4d | %4d | %4d | %4d |\r\n" , 
-					buf, wmtrnet->GetPercent(i),
-					wmtrnet->GetXmit(i), wmtrnet->GetReturned(i), wmtrnet->GetBest(i),
-					wmtrnet->GetAvg(i), wmtrnet->GetWorst(i), wmtrnet->GetLast(i));
-		strcat(f_buf, t_buf);
-	}	
-	
-	sprintf(t_buf, "|________________________________________________|______|______|______|______|______|______|\r\n" ); 
-	strcat(f_buf, t_buf);
-
-	CString cs_tmp((LPCSTR)IDS_STRING_SB_NAME);
-	strcat(f_buf, "   ");
-	strcat(f_buf, (LPCTSTR)cs_tmp);
-
-	CString source(f_buf);
-
-	HGLOBAL clipbuffer;
-	char * buffer;
-	
-	OpenClipboard();
-	EmptyClipboard();
-	
-	clipbuffer = GlobalAlloc(GMEM_DDESHARE, source.GetLength()+1);
-	buffer = (char*)GlobalLock(clipbuffer);
-	strcpy(buffer, LPCSTR(source));
-	GlobalUnlock(clipbuffer);
-	
-	SetClipboardData(CF_TEXT,clipbuffer);
-	CloseClipboard();
-}
-
-
-//*****************************************************************************
-// WinMTRDialog::OnCHTC
-//
-// 
-//*****************************************************************************
-void WinMTRDialog::OnCHTC() 
+CString WinMTRDialog::BuildTextReport()
 {
-	char buf[255], t_buf[1000], f_buf[255*100];
-	
+	CString report;
+	TCHAR host_buf[255];
+	TCHAR line[1000];
+
 	int nh = wmtrnet->GetMax();
-	
-	strcpy(f_buf, "<html><head><title>WinMTR Statistics</title></head><body bgcolor=\"white\">\r\n");
-	sprintf(t_buf, "<center><h2>WinMTR statistics</h2></center>\r\n");
-	strcat(f_buf, t_buf);
-	
-	sprintf(t_buf, "<p align=\"center\"> <table border=\"1\" align=\"center\">\r\n" ); 
-	strcat(f_buf, t_buf);
-	
-	sprintf(t_buf, "<tr><td>Host</td> <td>%%</td> <td>Sent</td> <td>Recv</td> <td>Best</td> <td>Avrg</td> <td>Wrst</td> <td>Last</td></tr>\r\n" ); 
-	strcat(f_buf, t_buf);
+
+	report += _T("|------------------------------------------------------------------------------------------|\r\n");
+	report += _T("|                                      WinMTR statistics                                   |\r\n");
+	report += _T("|                       Host              -   %  | Sent | Recv | Best | Avrg | Wrst | Last |\r\n");
+	report += _T("|------------------------------------------------|------|------|------|------|------|------|\r\n");
 
 	for(int i=0;i <nh ; i++) {
-		wmtrnet->GetName(i, buf);
-		if( strcmp(buf,"")==0 ) strcpy(buf,"No response from host");
-		
-		sprintf(t_buf, "<tr><td>%s</td> <td>%4d</td> <td>%4d</td> <td>%4d</td> <td>%4d</td> <td>%4d</td> <td>%4d</td> <td>%4d</td></tr>\r\n" , 
-					buf, wmtrnet->GetPercent(i),
+		wmtrnet->GetName(i, host_buf);
+		if(host_buf[0] == _T('\0')) _tcscpy(host_buf, _T("No response from host"));
+
+		_stprintf(line, _T("|%40s - %4d | %4d | %4d | %4d | %4d | %4d | %4d |\r\n"),
+					host_buf, wmtrnet->GetPercent(i),
 					wmtrnet->GetXmit(i), wmtrnet->GetReturned(i), wmtrnet->GetBest(i),
 					wmtrnet->GetAvg(i), wmtrnet->GetWorst(i), wmtrnet->GetLast(i));
-		strcat(f_buf, t_buf);
-	}	
-	
-	sprintf(t_buf, "</table></body></html>\r\n"); 
-	strcat(f_buf, t_buf);
+		report += line;
+	}
 
-	CString source(f_buf);
+	report += _T("|________________________________________________|______|______|______|______|______|______|\r\n");
+	report += _T("   ");
+	report += CString(MAKEINTRESOURCE(IDS_STRING_SB_NAME));
 
-	HGLOBAL clipbuffer;
-	char * buffer;
-	
-	OpenClipboard();
+	return report;
+}
+
+
+//*****************************************************************************
+// WinMTRDialog::BuildHTMLReport
+//
+// Builds the same statistics as a single-table HTML document. Host names
+// come from reverse DNS, so they are escaped before being embedded.
+//*****************************************************************************
+CString WinMTRDialog::BuildHTMLReport()
+{
+	CString report;
+	CString cell;
+	TCHAR host_buf[255];
+	TCHAR line[1000];
+
+	int nh = wmtrnet->GetMax();
+
+	report += _T("<html><head><title>WinMTR Statistics</title></head><body bgcolor=\"white\">\r\n");
+	report += _T("<center><h2>WinMTR statistics</h2></center>\r\n");
+	report += _T("<p align=\"center\"> <table border=\"1\" align=\"center\">\r\n");
+	report += _T("<tr><td>Host</td> <td>%</td> <td>Sent</td> <td>Recv</td> <td>Best</td> <td>Avrg</td> <td>Wrst</td> <td>Last</td></tr>\r\n");
+
+	for(int i=0;i <nh ; i++) {
+		wmtrnet->GetName(i, host_buf);
+		if(host_buf[0] == _T('\0')) _tcscpy(host_buf, _T("No response from host"));
+
+		cell.Empty();
+		for(LPCTSTR p = host_buf; *p; p++) {
+			switch(*p) {
+				case _T('<'): cell += _T("&lt;"); break;
+				case _T('>'): cell += _T("&gt;"); break;
+				case _T('&'): cell += _T("&amp;"); break;
+				default: cell += *p;
+			}
+		}
+
+		_stprintf(line, _T("<tr><td>%s</td> <td>%4d</td> <td>%4d</td> <td>%4d</td> <td>%4d</td> <td>%4d</td> <td>%4d</td> <td>%4d</td></tr>\r\n"),
+					(LPCTSTR)cell, wmtrnet->GetPercent(i),
+					wmtrnet->GetXmit(i), wmtrnet->GetReturned(i), wmtrnet->GetBest(i),
+					wmtrnet->GetAvg(i), wmtrnet->GetWorst(i), wmtrnet->GetLast(i));
+		report += line;
+	}
+
+	report += _T("</table></body></html>\r\n");
+
+	return report;
+}
+
+
+//*****************************************************************************
+// WinMTRDialog::BuildCSVReport
+//
+// Builds the statistics as CSV (RFC 4180 quoting: fields are wrapped in
+// double quotes, embedded quotes are doubled).
+//*****************************************************************************
+CString WinMTRDialog::BuildCSVReport()
+{
+	CString report;
+	CString field;
+	CString line;
+	TCHAR host_buf[255];
+
+	int nh = wmtrnet->GetMax();
+
+	report += _T("Hostname,Nr,Loss%,Sent,Recv,Best,Avrg,Worst,Last\r\n");
+
+	for(int i=0;i <nh ; i++) {
+		wmtrnet->GetName(i, host_buf);
+		if(host_buf[0] == _T('\0')) _tcscpy(host_buf, _T("No response from host"));
+
+		field.Empty();
+		for(LPCTSTR p = host_buf; *p; p++) {
+			if(*p == _T('"')) field += _T("\"\"");
+			else field += *p;
+		}
+
+		line.Format(_T("\"%s\",%d,%d,%d,%d,%d,%d,%d,%d\r\n"),
+					(LPCTSTR)field, i+1, wmtrnet->GetPercent(i),
+					wmtrnet->GetXmit(i), wmtrnet->GetReturned(i), wmtrnet->GetBest(i),
+					wmtrnet->GetAvg(i), wmtrnet->GetWorst(i), wmtrnet->GetLast(i));
+		report += line;
+	}
+
+	return report;
+}
+
+
+//*****************************************************************************
+// WinMTRDialog::WriteToClipboard
+//
+// Places a Unicode string on the clipboard.
+//*****************************************************************************
+void WinMTRDialog::WriteToClipboard(const CString &text)
+{
+	if(!OpenClipboard())
+		return;
+
 	EmptyClipboard();
-	
-	clipbuffer = GlobalAlloc(GMEM_DDESHARE, source.GetLength()+1);
-	buffer = (char*)GlobalLock(clipbuffer);
-	strcpy(buffer, LPCSTR(source));
+
+	// Length in bytes, including the terminating NUL.
+	size_t bytes = ((size_t)_tcslen((LPCTSTR)text) + 1) * sizeof(TCHAR);
+	HGLOBAL clipbuffer = GlobalAlloc(GMEM_MOVEABLE, bytes);
+	if(clipbuffer == NULL) {
+		CloseClipboard();
+		return;
+	}
+
+	LPTSTR buffer = (LPTSTR)GlobalLock(clipbuffer);
+	if(buffer == NULL) {
+		GlobalFree(clipbuffer);
+		CloseClipboard();
+		return;
+	}
+
+	memcpy(buffer, (LPCTSTR)text, bytes);
 	GlobalUnlock(clipbuffer);
-	
-	SetClipboardData(CF_TEXT,clipbuffer);
+
+	if(SetClipboardData(CF_UNICODETEXT, clipbuffer) == NULL) {
+		// The clipboard refused the data, so the memory is still ours.
+		GlobalFree(clipbuffer);
+	}
 	CloseClipboard();
 }
 
 
 //*****************************************************************************
-// WinMTRDialog::OnEXPT
+// WinMTRDialog::WriteReportFile
 //
-// 
+// Saves a report to a file chosen through a save-as dialog. The content
+// already contains CRLF line endings, so the file is written in binary
+// mode (the old text-mode write turned every \r\n into \r\r\n).
 //*****************************************************************************
-void WinMTRDialog::OnEXPT() 
-{	
-	TCHAR BASED_CODE szFilter[] = _T("Text Files (*.txt)|*.txt|All Files (*.*)|*.*||");
-
+void WinMTRDialog::WriteReportFile(LPCTSTR filter, LPCTSTR defExt, const CString &content)
+{
 	CFileDialog dlg(FALSE,
-                   _T("TXT"),
-                   NULL,
-                   OFN_HIDEREADONLY | OFN_EXPLORER,
-                   szFilter,
-                   this);
+	               defExt,
+	               NULL,
+	               OFN_HIDEREADONLY | OFN_EXPLORER,
+	               filter,
+	               this);
+
 	if(dlg.DoModal() == IDOK) {
-
-		char buf[255], t_buf[1000], f_buf[255*100];
-	
-		int nh = wmtrnet->GetMax();
-	
-		strcpy(f_buf,  "|------------------------------------------------------------------------------------------|\r\n");
-		sprintf(t_buf, "|                                      WinMTR statistics                                   |\r\n");
-		strcat(f_buf, t_buf);
-		sprintf(t_buf, "|                       Host              -   %%  | Sent | Recv | Best | Avrg | Wrst | Last |\r\n" ); 
-		strcat(f_buf, t_buf);
-		sprintf(t_buf, "|------------------------------------------------|------|------|------|------|------|------|\r\n" ); 
-		strcat(f_buf, t_buf);
-
-		for(int i=0;i <nh ; i++) {
-			wmtrnet->GetName(i, buf);
-			if( strcmp(buf,"")==0 ) strcpy(buf,"No response from host");
-		
-			sprintf(t_buf, "|%40s - %4d | %4d | %4d | %4d | %4d | %4d | %4d |\r\n" , 
-					buf, wmtrnet->GetPercent(i),
-					wmtrnet->GetXmit(i), wmtrnet->GetReturned(i), wmtrnet->GetBest(i),
-					wmtrnet->GetAvg(i), wmtrnet->GetWorst(i), wmtrnet->GetLast(i));
-			strcat(f_buf, t_buf);
-		}	
-	
-		sprintf(t_buf, "|________________________________________________|______|______|______|______|______|______|\r\n" ); 
-		strcat(f_buf, t_buf);
-
-	
-		CString cs_tmp((LPCSTR)IDS_STRING_SB_NAME);
-		strcat(f_buf, "   ");
-		strcat(f_buf, (LPCTSTR)cs_tmp);
-
-		FILE *fp = fopen(dlg.GetPathName(), "wt");
+		FILE *fp = _tfopen(dlg.GetPathName(), _T("wb"));
 		if(fp != NULL) {
-			fprintf(fp, "%s", f_buf);
+			fwrite((LPCTSTR)content, sizeof(TCHAR), (size_t)_tcslen((LPCTSTR)content), fp);
 			fclose(fp);
 		}
 	}
@@ -814,59 +838,42 @@ void WinMTRDialog::OnEXPT()
 
 
 //*****************************************************************************
-// WinMTRDialog::OnEXPH
+// WinMTRDialog::OnCTTC / OnCHTC / OnEXPT / OnEXPH / OnEXPC
 //
-// 
 //*****************************************************************************
-void WinMTRDialog::OnEXPH() 
+void WinMTRDialog::OnCTTC()
 {
-   TCHAR BASED_CODE szFilter[] = _T("HTML Files (*.htm, *.html)|*.htm;*.html|All Files (*.*)|*.*||");
-
-   CFileDialog dlg(FALSE,
-                   _T("HTML"),
-                   NULL,
-                   OFN_HIDEREADONLY | OFN_EXPLORER,
-                   szFilter,
-                   this);
-
-	if(dlg.DoModal() == IDOK) {
-
-		char buf[255], t_buf[1000], f_buf[255*100];
-	
-		int nh = wmtrnet->GetMax();
-	
-		strcpy(f_buf, "<html><head><title>WinMTR Statistics</title></head><body bgcolor=\"white\">\r\n");
-		sprintf(t_buf, "<center><h2>WinMTR statistics</h2></center>\r\n");
-		strcat(f_buf, t_buf);
-	
-		sprintf(t_buf, "<p align=\"center\"> <table border=\"1\" align=\"center\">\r\n" ); 
-		strcat(f_buf, t_buf);
-	
-		sprintf(t_buf, "<tr><td>Host</td> <td>%%</td> <td>Sent</td> <td>Recv</td> <td>Best</td> <td>Avrg</td> <td>Wrst</td> <td>Last</td></tr>\r\n" ); 
-		strcat(f_buf, t_buf);
-
-		for(int i=0;i <nh ; i++) {
-			wmtrnet->GetName(i, buf);
-			if( strcmp(buf,"")==0 ) strcpy(buf,"No response from host");
-		
-			sprintf(t_buf, "<tr><td>%s</td> <td>%4d</td> <td>%4d</td> <td>%4d</td> <td>%4d</td> <td>%4d</td> <td>%4d</td> <td>%4d</td></tr>\r\n" , 
-					buf, wmtrnet->GetPercent(i),
-					wmtrnet->GetXmit(i), wmtrnet->GetReturned(i), wmtrnet->GetBest(i),
-					wmtrnet->GetAvg(i), wmtrnet->GetWorst(i), wmtrnet->GetLast(i));
-			strcat(f_buf, t_buf);
-		}	
-
-		sprintf(t_buf, "</table></body></html>\r\n"); 
-		strcat(f_buf, t_buf);
-
-		FILE *fp = fopen(dlg.GetPathName(), "wt");
-		if(fp != NULL) {
-			fprintf(fp, "%s", f_buf);
-			fclose(fp);
-		}
-	}
+	WriteToClipboard(BuildTextReport());
+}
 
 
+void WinMTRDialog::OnCHTC()
+{
+	WriteToClipboard(BuildHTMLReport());
+}
+
+
+void WinMTRDialog::OnEXPT()
+{
+	WriteReportFile(_T("Text Files (*.txt)|*.txt|All Files (*.*)|*.*||"),
+	                _T("TXT"),
+	                BuildTextReport());
+}
+
+
+void WinMTRDialog::OnEXPH()
+{
+	WriteReportFile(_T("HTML Files (*.htm, *.html)|*.htm;*.html|All Files (*.*)|*.*||"),
+	                _T("HTML"),
+	                BuildHTMLReport());
+}
+
+
+void WinMTRDialog::OnEXPC()
+{
+	WriteReportFile(_T("CSV Files (*.csv)|*.csv|All Files (*.*)|*.*||"),
+	                _T("CSV"),
+	                BuildCSVReport());
 }
 
 
@@ -887,45 +894,45 @@ void WinMTRDialog::OnCancel()
 //*****************************************************************************
 int WinMTRDialog::DisplayRedraw()
 {
-	char buf[255], nr_crt[255];
+	TCHAR buf[255], nr_crt[255];
 	int nh = wmtrnet->GetMax();
 	while( m_listMTR.GetItemCount() > nh ) m_listMTR.DeleteItem(m_listMTR.GetItemCount() - 1);
 
 	for(int i=0;i <nh ; i++) {
 
 		wmtrnet->GetName(i, buf);
-		if( strcmp(buf,"")==0 ) strcpy(buf,"No response from host");
-		
-		sprintf(nr_crt, "%d", i+1);
+		if( buf[0] == _T('\0') ) _tcscpy(buf, _T("No response from host"));
+
+		_stprintf(nr_crt, _T("%d"), i+1);
 		if(m_listMTR.GetItemCount() <= i )
 			m_listMTR.InsertItem(i, buf);
 		else
-			m_listMTR.SetItem(i, 0, LVIF_TEXT, buf, 0, 0, 0, 0); 
-		
-		m_listMTR.SetItem(i, 1, LVIF_TEXT, nr_crt, 0, 0, 0, 0); 
+			m_listMTR.SetItem(i, 0, LVIF_TEXT, buf, 0, 0, 0, 0);
 
-		sprintf(buf, "%d", wmtrnet->GetPercent(i));
+		m_listMTR.SetItem(i, 1, LVIF_TEXT, nr_crt, 0, 0, 0, 0);
+
+		_stprintf(buf, _T("%d"), wmtrnet->GetPercent(i));
 		m_listMTR.SetItem(i, 2, LVIF_TEXT, buf, 0, 0, 0, 0);
 
-		sprintf(buf, "%d", wmtrnet->GetXmit(i));
+		_stprintf(buf, _T("%d"), wmtrnet->GetXmit(i));
 		m_listMTR.SetItem(i, 3, LVIF_TEXT, buf, 0, 0, 0, 0);
 
-		sprintf(buf, "%d", wmtrnet->GetReturned(i));
+		_stprintf(buf, _T("%d"), wmtrnet->GetReturned(i));
 		m_listMTR.SetItem(i, 4, LVIF_TEXT, buf, 0, 0, 0, 0);
 
-		sprintf(buf, "%d", wmtrnet->GetBest(i));
+		_stprintf(buf, _T("%d"), wmtrnet->GetBest(i));
 		m_listMTR.SetItem(i, 5, LVIF_TEXT, buf, 0, 0, 0, 0);
 
-		sprintf(buf, "%d", wmtrnet->GetAvg(i));
+		_stprintf(buf, _T("%d"), wmtrnet->GetAvg(i));
 		m_listMTR.SetItem(i, 6, LVIF_TEXT, buf, 0, 0, 0, 0);
 
-		sprintf(buf, "%d", wmtrnet->GetWorst(i));
+		_stprintf(buf, _T("%d"), wmtrnet->GetWorst(i));
 		m_listMTR.SetItem(i, 7, LVIF_TEXT, buf, 0, 0, 0, 0);
 
-		sprintf(buf, "%d", wmtrnet->GetLast(i));
+		_stprintf(buf, _T("%d"), wmtrnet->GetLast(i));
 		m_listMTR.SetItem(i, 8, LVIF_TEXT, buf, 0, 0, 0, 0);
 
-   
+
 	}
 
 	return 0;
@@ -943,30 +950,34 @@ int WinMTRDialog::DisplayRedraw()
 //*****************************************************************************
 int WinMTRDialog::InitMTRNet()
 {
-	char strtmp[255];
-	char buf[255];
+	TCHAR strtmp[255];
+	TCHAR buf[255];
 	struct hostent *host;
-	m_comboHost.GetWindowText(strtmp, sizeof(strtmp));
+	m_comboHost.GetWindowText(strtmp, 255);
 
 	int isIP=1;
-	char *t = strtmp;
+	TCHAR *t = strtmp;
 	while(*t) {
-		if(!isdigit((unsigned char)*t) && *t!='.') {
+		if(!_istdigit(*t) && *t!=_T('.')) {
 			isIP=0;
 			break;
 		}
 		t++;
 	}
 
+	// inet_addr() and gethostbyname() are narrow-char APIs, so bridge the
+	// combo box text through a CStringA once.
+	CStringA hostA(strtmp);
+
 	if(isIP) {
-		trace_addr = inet_addr(strtmp);
+		trace_addr = inet_addr((LPCSTR)hostA);
 	} else {
-		sprintf(buf, "Resolving host %s...", strtmp);
+		_stprintf(buf, _T("Resolving host %s..."), strtmp);
 		statusBar.SetPaneText(0,buf);
-		host = gethostbyname(strtmp);
+		host = gethostbyname((LPCSTR)hostA);
 		if(host == NULL) {
-			statusBar.SetPaneText(0, CString((LPCSTR)IDS_STRING_SB_NAME) );
-			AfxMessageBox("Unable to resolve hostname.");
+			statusBar.SetPaneText(0, CString(MAKEINTRESOURCE(IDS_STRING_SB_NAME)) );
+			AfxMessageBox(_T("Unable to resolve hostname."));
 			return 0;
 		}
 		trace_addr = *(int *)host->h_addr;
@@ -1003,16 +1014,16 @@ void WinMTRDialog::ClearHistory()
 {
 	HKEY hKey;
 	DWORD tmp_dword;
-	char key_name[20];
+	TCHAR key_name[20];
 
 	if(RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\WinMTR\\LRU", 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
 		for(int i = 0; i<=nrLRU; i++) {
-			sprintf(key_name, "Host%d", i);
+			_stprintf(key_name, _T("Host%d"), i);
 			RegDeleteValue(hKey,key_name);
 		}
 		nrLRU = 0;
 		tmp_dword = nrLRU;
-		RegSetValueEx(hKey,"NrLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+		RegSetValueEx(hKey,_T("NrLRU"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 		RegCloseKey(hKey);
 	}
 
@@ -1108,7 +1119,7 @@ void WinMTRDialog::Transit(STATES new_state)
 			m_buttonStart.SetWindowText("Stop");
 			m_comboHost.EnableWindow(FALSE);
 			m_buttonOptions.EnableWindow(FALSE);
-			statusBar.SetPaneText(0, "Double click on host name for more information.");
+			statusBar.SetPaneText(0, _T("Double click on host name for more information."));
 			_beginthread(PingThread, 0 , this);
 			m_buttonStart.EnableWindow(TRUE);
 		break;
@@ -1117,7 +1128,7 @@ void WinMTRDialog::Transit(STATES new_state)
 		break;
 		case STOPPING_TO_IDLE:
 			m_buttonStart.EnableWindow(TRUE);
-			statusBar.SetPaneText(0, CString((LPCSTR)IDS_STRING_SB_NAME) );
+			statusBar.SetPaneText(0, CString(MAKEINTRESOURCE(IDS_STRING_SB_NAME)) );
 			m_buttonStart.SetWindowText("Start");
 			m_comboHost.EnableWindow(TRUE);
 			m_buttonOptions.EnableWindow(TRUE);
@@ -1134,7 +1145,7 @@ void WinMTRDialog::Transit(STATES new_state)
 			m_comboHost.EnableWindow(FALSE);
 			m_buttonOptions.EnableWindow(FALSE);
 			wmtrnet->StopTrace();
-			statusBar.SetPaneText(0, "Waiting for last packets in order to stop trace ...");
+			statusBar.SetPaneText(0, _T("Waiting for last packets in order to stop trace ..."));
 			DisplayRedraw();
 		break;
 		case IDLE_TO_EXIT:
@@ -1147,7 +1158,7 @@ void WinMTRDialog::Transit(STATES new_state)
 			m_comboHost.EnableWindow(FALSE);
 			m_buttonOptions.EnableWindow(FALSE);
 			wmtrnet->StopTrace();
-			statusBar.SetPaneText(0, "Waiting for last packets in order to stop trace ...");
+			statusBar.SetPaneText(0, _T("Waiting for last packets in order to stop trace ..."));
 		break;
 		case STOPPING_TO_EXIT:
 			m_buttonStart.EnableWindow(FALSE);

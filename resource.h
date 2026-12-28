@@ -23,6 +23,7 @@
 #define IDC_CHECK_DNS                   1006
 #define ID_EXPT                         1006
 #define ID_EXPH                         1007
+#define ID_EXPC                         1027
 #define ID_LICENSE                      1008
 #define IDC_EDIT_LICENSE                1011
 #define IDC_EDIT_PHOST                  1012
@@ -47,7 +48,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        135
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE         1027
+#define _APS_NEXT_CONTROL_VALUE         1028
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

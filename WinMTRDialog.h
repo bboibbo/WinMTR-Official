@@ -66,6 +66,7 @@ public:
 
 	CButton	m_buttonExpT;
 	CButton	m_buttonExpH;
+	CButton	m_buttonExpC;
 	
 	int InitMTRNet();
 
@@ -118,8 +119,16 @@ protected:
 	afx_msg void OnCHTC();
 	afx_msg void OnEXPT();
 	afx_msg void OnEXPH();
+	afx_msg void OnEXPC();
 
 	afx_msg void OnDblclkList(NMHDR* pNMHDR, LRESULT* pResult);
+
+	// Report builders and sinks shared by the copy/export buttons
+	CString BuildTextReport();
+	CString BuildHTMLReport();
+	CString BuildCSVReport();
+	void WriteToClipboard(const CString &text);
+	void WriteReportFile(LPCTSTR filter, LPCTSTR defExt, const CString &content);
 	
 	DECLARE_MESSAGE_MAP()
 public:

@@ -77,15 +77,15 @@ BOOL WinMTRMain::InitInstance()
 	WinMTRDialog mtrDialog;
 	m_pMainWnd = &mtrDialog;
 
-	if (m_lpCmdLine != NULL && strlen(m_lpCmdLine)) {
+	if (m_lpCmdLine != NULL && _tcslen(m_lpCmdLine)) {
 		// m_lpCmdLine is MFC's own buffer sized exactly to the command line;
 		// the parser wants a trailing blank, so work on a padded copy
 		// instead of writing past the original.
-		size_t len = strlen(m_lpCmdLine);
-		char *cmd = new char[len + 2];
-		memcpy(cmd, m_lpCmdLine, len);
-		cmd[len] = ' ';
-		cmd[len + 1] = '\0';
+		size_t len = _tcslen(m_lpCmdLine);
+		TCHAR *cmd = new TCHAR[len + 2];
+		memcpy(cmd, m_lpCmdLine, (len + 1) * sizeof(TCHAR));
+		cmd[len] = _T(' ');
+		cmd[len + 1] = _T('\0');
 		ParseCommandLineParams(cmd, &mtrDialog);
 		delete[] cmd;
 	}
@@ -104,10 +104,10 @@ BOOL WinMTRMain::InitInstance()
 //*****************************************************************************
 void WinMTRMain::ParseCommandLineParams(LPTSTR cmd, WinMTRDialog *wmtrdlg)
 {
-	char value[1024];
-	std::string host_name = "";
+	TCHAR value[1024];
+	tstring host_name = _T("");
 
-	if(GetParamValue(cmd, "help",'h', value)) {
+	if(GetParamValue(cmd, _T("help"), _T('h'), value)) {
 		WinMTRHelp mtrHelp;
 		m_pMainWnd = &mtrHelp;
 		mtrHelp.DoModal();
@@ -117,19 +117,19 @@ void WinMTRMain::ParseCommandLineParams(LPTSTR cmd, WinMTRDialog *wmtrdlg)
 	if(GetHostNameParamValue(cmd, host_name)) {
 		wmtrdlg->SetHostName(host_name.c_str());
 	}
-	if(GetParamValue(cmd, "interval",'i', value)) {
-		wmtrdlg->SetInterval((float)atof(value));
+	if(GetParamValue(cmd, _T("interval"), _T('i'), value)) {
+		wmtrdlg->SetInterval((float)_tstof(value));
 		wmtrdlg->hasIntervalFromCmdLine = true;
 	}
-	if(GetParamValue(cmd, "size",'s', value)) {
-		wmtrdlg->SetPingSize(atoi(value));
+	if(GetParamValue(cmd, _T("size"), _T('s'), value)) {
+		wmtrdlg->SetPingSize(_ttoi(value));
 		wmtrdlg->hasPingsizeFromCmdLine = true;
 	}
-	if(GetParamValue(cmd, "maxLRU",'m', value)) {
-		wmtrdlg->SetMaxLRU(atoi(value));
+	if(GetParamValue(cmd, _T("maxLRU"), _T('m'), value)) {
+		wmtrdlg->SetMaxLRU(_ttoi(value));
 		wmtrdlg->hasMaxLRUFromCmdLine = true;
 	}
-	if(GetParamValue(cmd, "numeric",'n', value)) {
+	if(GetParamValue(cmd, _T("numeric"), _T('n'), value)) {
 		wmtrdlg->SetUseDNS(FALSE);
 		wmtrdlg->hasUseDNSFromCmdLine = true;
 	}
@@ -138,36 +138,36 @@ void WinMTRMain::ParseCommandLineParams(LPTSTR cmd, WinMTRDialog *wmtrdlg)
 //*****************************************************************************
 // WinMTRMain::GetParamValue
 //
-// 
+//
 //*****************************************************************************
-int WinMTRMain::GetParamValue(LPTSTR cmd, char * param, char sparam, char *value)
+int WinMTRMain::GetParamValue(LPTSTR cmd, const TCHAR * param, TCHAR sparam, TCHAR *value)
 {
-	char *p;
+	TCHAR *p;
 
-	char p_long[1024];
-	char p_short[1024];
+	TCHAR p_long[1024];
+	TCHAR p_short[1024];
 
-	sprintf(p_long,"--%s ", param);
-	sprintf(p_short,"-%c ", sparam);
+	_stprintf(p_long,_T("--%s "), param);
+	_stprintf(p_short,_T("-%c "), sparam);
 
-	if( (p=strstr(cmd, p_long)) ) ;
+	if( (p=(TCHAR*)_tcsstr(cmd, p_long)) ) ;
 	else
-		p=strstr(cmd, p_short);
+		p=(TCHAR*)_tcsstr(cmd, p_short);
 
 	if(p == NULL)
 		return 0;
 
-	if(strcmp(param,"numeric")==0)
+	if(_tcscmp(param,_T("numeric"))==0)
 		return 1;
 
-	while(*p && *p!=' ')
+	while(*p && *p!=_T(' '))
 		p++;
-	while(*p==' ') p++;
+	while(*p==_T(' ')) p++;
 
 	int i = 0;
-	while(*p && *p!=' ' && i < 1023)
+	while(*p && *p!=_T(' ') && i < 1023)
 		value[i++] = *p++;
-	value[i]='\0';
+	value[i]=_T('\0');
 
 	return 1;
 }
@@ -175,25 +175,25 @@ int WinMTRMain::GetParamValue(LPTSTR cmd, char * param, char sparam, char *value
 //*****************************************************************************
 // WinMTRMain::GetHostNameParamValue
 //
-// 
+//
 //*****************************************************************************
-int WinMTRMain::GetHostNameParamValue(LPTSTR cmd, std::string& host_name)
+int WinMTRMain::GetHostNameParamValue(LPTSTR cmd, tstring& host_name)
 {
 // WinMTR -h -i 1 -n google.com
-	int size = (int)strlen(cmd);
-	std::string name = "";
+	int size = (int)_tcslen(cmd);
+	tstring name = _T("");
 	if(size == 0)
 		return 0;
 	// strip trailing blanks; if the line is all blanks there is no target.
 	// size ends up as the trimmed length, so the scan below starts on the
 	// last non-blank character (cmd[size-1]).
-	while(size > 0 && cmd[size - 1] == ' ')
+	while(size > 0 && cmd[size - 1] == _T(' '))
 		size--;
 	if(size == 0)
 		return 0;
 
-	while(size-- && cmd[size] != ' ' && (cmd[size] != '-' || size == 0 || cmd[size - 1] != ' ')) {
-		name = cmd[size ] + name;
+	while(size-- && cmd[size] != _T(' ') && (cmd[size] != _T('-') || size == 0 || cmd[size - 1] != _T(' '))) {
+		name = tstring(1, cmd[size]) + name;
 	}
 
 	if(size == -1) {
@@ -204,18 +204,18 @@ int WinMTRMain::GetHostNameParamValue(LPTSTR cmd, std::string& host_name)
 			return 1;
 		}
 	}
-	if(size > 0 && cmd[size] == '-' && cmd[size - 1] == ' ') {
+	if(size > 0 && cmd[size] == _T('-') && cmd[size - 1] == _T(' ')) {
 		// no target specified
 		return 0;
 	}
 
-	std::string possible_argument = "";
+	tstring possible_argument = _T("");
 
-	while(size-- && cmd[size] != ' ') {
-		possible_argument = cmd[size] + possible_argument;
+	while(size-- && cmd[size] != _T(' ')) {
+		possible_argument = tstring(1, cmd[size]) + possible_argument;
 	}
 
-	if(possible_argument.length() && (possible_argument[0] != '-' || possible_argument == "-n" || possible_argument == "--numeric")) {
+	if(possible_argument.length() && (possible_argument[0] != _T('-') || possible_argument == _T("-n") || possible_argument == _T("--numeric"))) {
 		host_name = name;
 		return 1;
 	}

@@ -47,10 +47,10 @@
 
 #include "resource.h"
 
-#define WINMTR_VERSION	"0.92"
-#define WINMTR_LICENSE	"GPL - GNU Public License"
-#define WINMTR_COPYRIGHT "WinMTR 0.92 (c) 2010-2011 Appnor MSP - Fully Managed Hosting & Cloud Provider www.appnor.com"
-#define WINMTR_HOMEPAGE	"https://winmtr.net"
+#define WINMTR_VERSION	_T("0.92")
+#define WINMTR_LICENSE	_T("GPL - GNU Public License")
+#define WINMTR_COPYRIGHT _T("WinMTR 0.92 (c) 2010-2011 Appnor MSP - Fully Managed Hosting & Cloud Provider www.appnor.com")
+#define WINMTR_HOMEPAGE	_T("https://winmtr.net")
 
 #define DEFAULT_PING_SIZE	64
 #define DEFAULT_INTERVAL	1.0
@@ -86,16 +86,16 @@
 
 #define MTR_NR_COLS 9
 
-const char MTR_COLS[ MTR_NR_COLS ][10] = {
-		"Hostname",
-		"Nr",
-		"Loss %",
-		"Sent",
-		"Recv",
-		"Best",
-		"Avrg",
-		"Worst",
-		"Last"
+const TCHAR MTR_COLS[ MTR_NR_COLS ][10] = {
+		_T("Hostname"),
+		_T("Nr"),
+		_T("Loss %"),
+		_T("Sent"),
+		_T("Recv"),
+		_T("Best"),
+		_T("Avrg"),
+		_T("Worst"),
+		_T("Last")
 };
 
 const int MTR_COL_LENGTH[ MTR_NR_COLS ] = {

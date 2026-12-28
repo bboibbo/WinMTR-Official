@@ -34,7 +34,7 @@ struct s_nethost {
   int last;				// last time
   int best;				// best time
   int worst;			// worst time
-  char name[255];
+  TCHAR name[255];
 };
 
 //*****************************************************************************
@@ -57,7 +57,7 @@ public:
 	void	StopTrace();
 
 	int		GetAddr(int at);
-	int		GetName(int at, char *n);
+	int		GetName(int at, TCHAR *n);
 	int		GetBest(int at);
 	int		GetWorst(int at);
 	int		GetAvg(int at);
@@ -68,8 +68,8 @@ public:
 	int		GetMax();
 
 	void	SetAddr(int at, __int32 addr);
-	void	SetName(int at, char *n);
-	void	SetNameIfEmpty(int at, const char *n);
+	void	SetName(int at, const TCHAR *n);
+	void	SetNameIfEmpty(int at, const TCHAR *n);
 	void	SetBest(int at, int current);
 	void	SetWorst(int at, int current);
 	void	SetLast(int at, int last);
