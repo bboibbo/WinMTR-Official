@@ -29,6 +29,9 @@ jobs:
       # links MFC statically. Install standalone VS2022 Build Tools (v143
       # toolset + MFC) into a fixed space-free path and build with that
       # instance's MSBuild, so we do not depend on what the image contains.
+      # Note the component id: MFC x86/x64 for the latest v143 toolset is
+      # "Microsoft.VisualStudio.Component.VC.ATLMFC" (plain ".VC.MFC" does
+      # not exist and is silently ignored by the installer).
       - name: Install Build Tools with MFC
         shell: pwsh
         run: |
@@ -38,43 +41,25 @@ jobs:
             'install', '--installPath', 'C:\BT',
             '--add', 'Microsoft.VisualStudio.Workload.VCTools',
             '--includeRecommended',
-            '--add', 'Microsoft.VisualStudio.Component.VC.MFC',
+            '--add', 'Microsoft.VisualStudio.Component.VC.ATLMFC',
             '--quiet', '--norestart', '--wait', '--nocache'
           )
           $p = Start-Process -FilePath $bootstrapper -ArgumentList $argList -Wait -PassThru
           Write-Host "installer exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { exit 1 }
 
           Write-Host '=== MSVC toolsets under C:\BT ==='
           Get-ChildItem 'C:\BT\VC\Tools\MSVC' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
-          Write-Host '=== atlmfc directories ==='
           $mfc = Get-ChildItem 'C:\BT\VC\Tools\MSVC\*\atlmfc' -ErrorAction SilentlyContinue
+          Write-Host '=== atlmfc directories ==='
           $mfc | ForEach-Object { Write-Host $_.FullName }
-
-          if (-not $mfc) {
-            Write-Host '=== atlmfc missing after install; retrying via modify ==='
-            $p2 = Start-Process -FilePath $bootstrapper -ArgumentList @(
-              'modify', '--installPath', 'C:\BT',
-              '--add', 'Microsoft.VisualStudio.Component.VC.MFC',
-              '--quiet', '--norestart', '--wait', '--nocache'
-            ) -Wait -PassThru
-            Write-Host "modify exit code: $($p2.ExitCode)"
-            Get-ChildItem 'C:\BT\VC\Tools\MSVC\*\atlmfc' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
-          }
-
-          Write-Host '=== vswhere instances ==='
-          & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -all -products * -property installationPath
-
+          if (-not $mfc) { throw 'MFC (atlmfc) not present after install' }
           if (-not (Test-Path 'C:\BT\MSBuild\Current\Bin\MSBuild.exe')) { exit 1 }
 
       - name: Build
         shell: pwsh
         run: |
           $msbuild = 'C:\BT\MSBuild\Current\Bin\MSBuild.exe'
-          # Preprocess once so the log shows which toolset instance and
-          # MFC directory MSBuild actually resolves.
-          & $msbuild WinMTR.vcxproj /pp:"$env:RUNNER_TEMP\pp.xml" /nologo /v:q /p:Configuration=Release /p:Platform=${{ matrix.platform }} | Out-Null
-          Select-String -Path "$env:RUNNER_TEMP\pp.xml" -Pattern 'VCToolsInstallDir|VCToolsVersion|UseOfMfc' -SimpleMatch:$false |
-            Select-Object -First 8 | ForEach-Object { Write-Host ("pp: " + $_.Line.Trim()) }
           & $msbuild WinMTR.sln /p:Configuration=Release /p:Platform=${{ matrix.platform }} /m /v:minimal /nologo
           exit $LASTEXITCODE
 
