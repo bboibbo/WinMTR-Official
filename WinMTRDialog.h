@@ -70,10 +70,11 @@ public:
 	
 	int InitMTRNet();
 
-	// Address to trace, in network byte order. Resolved once on the UI
-	// thread by InitMTRNet() before the ping thread starts, so the worker
-	// never has to touch UI controls or resolve the hostname again.
-	int trace_addr;
+	// Address to trace (sockaddr_in or sockaddr_in6). Resolved once on the
+	// UI thread by InitMTRNet() before the ping thread starts, so the
+	// worker never has to touch UI controls or resolve the hostname again.
+	sockaddr_storage trace_target;
+	int trace_target_len;
 
 	int DisplayRedraw();
 	void Transit(STATES new_state);

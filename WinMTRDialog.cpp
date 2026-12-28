@@ -71,7 +71,8 @@ WinMTRDialog::WinMTRDialog(CWnd* pParent)
 {
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
 	m_autostart = 0;
-	trace_addr = 0;
+	memset(&trace_target, 0, sizeof(trace_target));
+	trace_target_len = 0;
 	useDNS = DEFAULT_DNS;
 	interval = DEFAULT_INTERVAL;
 	pingsize = DEFAULT_PING_SIZE;
@@ -447,13 +448,14 @@ void WinMTRDialog::OnDblclkList(NMHDR* pNMHDR, LRESULT* pResult)
 	*pResult = 0;
 
 	if(state == TRACING) {
-		
+
 		POSITION pos = m_listMTR.GetFirstSelectedItemPosition();
 		if(pos!=NULL) {
 			int nItem = m_listMTR.GetNextSelectedItem(pos);
 			WinMTRProperties wmtrprop;
 
-			if(wmtrnet->GetAddr(nItem)==0) {
+			sockaddr_storage hop_addr;
+			if(!wmtrnet->GetAddress(nItem, &hop_addr, NULL)) {
 				_tcscpy(wmtrprop.host,_T(""));
 				_tcscpy(wmtrprop.ip,_T(""));
 				wmtrnet->GetName(nItem, wmtrprop.comment);
@@ -464,19 +466,20 @@ void WinMTRDialog::OnDblclkList(NMHDR* pNMHDR, LRESULT* pResult)
 				wmtrprop.ping_best = wmtrprop.ping_worst = 0.0;
 			} else {
 				wmtrnet->GetName(nItem, wmtrprop.host);
-				int addr = wmtrnet->GetAddr(nItem);
-				_stprintf (	wmtrprop.ip , _T("%d.%d.%d.%d"), 
-							(addr >> 24) & 0xff, 
-							(addr >> 16) & 0xff, 
-							(addr >> 8) & 0xff, 
-							addr & 0xff
-				);
+				const void *paddr = (hop_addr.ss_family == AF_INET)
+					? (const void *)&((sockaddr_in *)&hop_addr)->sin_addr
+					: (const void *)&((sockaddr_in6 *)&hop_addr)->sin6_addr;
+				WCHAR ipbuf[64];
+				if(InetNtopW(hop_addr.ss_family, (PVOID)paddr, ipbuf, 64) != NULL)
+					_stprintf(wmtrprop.ip, _T("%s"), ipbuf);
+				else
+					_tcscpy(wmtrprop.ip, _T(""));
 				_tcscpy(wmtrprop.comment , _T("Host alive."));
 
-				wmtrprop.ping_avrg = (float)wmtrnet->GetAvg(nItem); 
-				wmtrprop.ping_last = (float)wmtrnet->GetLast(nItem); 
+				wmtrprop.ping_avrg = (float)wmtrnet->GetAvg(nItem);
+				wmtrprop.ping_last = (float)wmtrnet->GetLast(nItem);
 				wmtrprop.ping_best = (float)wmtrnet->GetBest(nItem);
-				wmtrprop.ping_worst = (float)wmtrnet->GetWorst(nItem); 
+				wmtrprop.ping_worst = (float)wmtrnet->GetWorst(nItem);
 
 				wmtrprop.pck_loss = wmtrnet->GetPercent(nItem);
 				wmtrprop.pck_recv = wmtrnet->GetReturned(nItem);
@@ -942,46 +945,37 @@ int WinMTRDialog::DisplayRedraw()
 //*****************************************************************************
 // WinMTRDialog::InitMTRNet
 //
-// Resolves the host entered in the combo box (name or dotted-quad IP) and
-// stores the result in trace_addr. Runs once on the UI thread before the
-// ping thread is started; the worker thread uses trace_addr directly, so
-// the address is resolved exactly once and never dereferenced unchecked
-// on a background thread.
+// Resolves the host entered in the combo box (name or IPv4/IPv6 literal)
+// with GetAddrInfoW and stores the result in trace_target. Runs once on
+// the UI thread before the ping thread is started; the worker thread uses
+// trace_target directly, so the address is resolved exactly once and
+// never dereferenced unchecked on a background thread.
 //*****************************************************************************
 int WinMTRDialog::InitMTRNet()
 {
 	TCHAR strtmp[255];
 	TCHAR buf[255];
-	struct hostent *host;
 	m_comboHost.GetWindowText(strtmp, 255);
 
-	int isIP=1;
-	TCHAR *t = strtmp;
-	while(*t) {
-		if(!_istdigit(*t) && *t!=_T('.')) {
-			isIP=0;
-			break;
-		}
-		t++;
+	_stprintf(buf, _T("Resolving host %s..."), strtmp);
+	statusBar.SetPaneText(0,buf);
+
+	ADDRINFOW hints;
+	ZeroMemory(&hints, sizeof(hints));
+	hints.ai_family = AF_UNSPEC;			// IPv4 or IPv6, whichever resolves
+	hints.ai_socktype = SOCK_STREAM;		// one result per address
+	PADDRINFOW result = NULL;
+	if (GetAddrInfoW(strtmp, NULL, &hints, &result) != 0 || result == NULL) {
+		statusBar.SetPaneText(0, CString(MAKEINTRESOURCE(IDS_STRING_SB_NAME)) );
+		AfxMessageBox(_T("Unable to resolve hostname."));
+		if (result) FreeAddrInfoW(result);
+		return 0;
 	}
 
-	// inet_addr() and gethostbyname() are narrow-char APIs, so bridge the
-	// combo box text through a CStringA once.
-	CStringA hostA(strtmp);
-
-	if(isIP) {
-		trace_addr = inet_addr((LPCSTR)hostA);
-	} else {
-		_stprintf(buf, _T("Resolving host %s..."), strtmp);
-		statusBar.SetPaneText(0,buf);
-		host = gethostbyname((LPCSTR)hostA);
-		if(host == NULL) {
-			statusBar.SetPaneText(0, CString(MAKEINTRESOURCE(IDS_STRING_SB_NAME)) );
-			AfxMessageBox(_T("Unable to resolve hostname."));
-			return 0;
-		}
-		trace_addr = *(int *)host->h_addr;
-	}
+	ZeroMemory(&trace_target, sizeof(trace_target));
+	memcpy(&trace_target, result->ai_addr, result->ai_addrlen);
+	trace_target_len = result->ai_addrlen;
+	FreeAddrInfoW(result);
 
 	return 1;
 }
@@ -998,7 +992,7 @@ void PingThread(void *p)
 	WinMTRDialog *wmtrdlg = (WinMTRDialog *)p;
 	WaitForSingleObject(wmtrdlg->traceThreadMutex, INFINITE);
 
-	wmtrdlg->wmtrnet->DoTrace(wmtrdlg->trace_addr);
+	wmtrdlg->wmtrnet->DoTrace(wmtrdlg->trace_target, wmtrdlg->trace_target_len);
 
 	ReleaseMutex(wmtrdlg->traceThreadMutex);
    _endthread();

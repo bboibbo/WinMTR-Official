@@ -1,62 +1,58 @@
 //*****************************************************************************
 // FILE:            WinMTRNet.h
 //
+// DESCRIPTION:     Network core for the MTR trace. Uses the documented
+//                  IP Helper API (IcmpSendEcho2 / Icmp6SendEcho2) instead
+//                  of the legacy ICMP.DLL, and stores hop addresses as
+//                  sockaddr_storage so IPv4 and IPv6 both fit.
 //
-// DESCRIPTION:
-//   
-//
-// NOTES:
-//    
-//
+// NOTES:           The iphlpapi headers must be included after winsock2
+//                  (pulled in through WinMTRGlobal.h / afxsock.h).
 //*****************************************************************************
 
 #ifndef WINMTRNET_H_
 #define WINMTRNET_H_
 
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+#include <icmpapi.h>
 
-class WinMTRDialog;
-
-typedef ip_option_information IPINFO, *PIPINFO, FAR *LPIPINFO;
-
-#ifdef _WIN64
-typedef icmp_echo_reply32 ICMPECHO, *PICMPECHO, FAR *LPICMPECHO;
-#else
-typedef icmp_echo_reply ICMPECHO, *PICMPECHO, FAR *LPICMPECHO;
-#endif
+#pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "ws2_32.lib")
 
 #define ECHO_REPLY_TIMEOUT 5000
 
+class WinMTRDialog;
+
 struct s_nethost {
-  __int32 addr;		// IP as a decimal, big endian
-  int xmit;			// number of PING packets sent
-  int returned;		// number of ICMP echo replies received
-  unsigned long total;	// total time
-  int last;				// last time
-  int best;				// best time
-  int worst;			// worst time
-  TCHAR name[255];
+  sockaddr_storage	addr;		// hop address (sockaddr_in / sockaddr_in6)
+  int				addrlen;	// sizeof(sockaddr_in) or sizeof(sockaddr_in6)
+  int				xmit;		// number of PING packets sent
+  int				returned;	// number of ICMP echo replies received
+  unsigned long	total;		// total time
+  int				last;			// last time
+  int				best;			// best time (INT_MAX = no reply yet)
+  int				worst;			// worst time
+  TCHAR				name[255];
 };
 
 //*****************************************************************************
 // CLASS:  WinMTRNet
 //
-//
 //*****************************************************************************
 
 class WinMTRNet {
-	typedef HANDLE (WINAPI *LPFNICMPCREATEFILE)(VOID);
-	typedef BOOL  (WINAPI *LPFNICMPCLOSEHANDLE)(HANDLE);
-	typedef DWORD (WINAPI *LPFNICMPSENDECHO)(HANDLE, u_long, LPVOID, WORD, LPVOID, LPVOID, DWORD, DWORD);
 
 public:
 
 	WinMTRNet(WinMTRDialog *wp);
 	~WinMTRNet();
-	void	DoTrace(int address);
+	void	DoTrace(const sockaddr_storage &address, int address_len);
 	void	ResetHops();
 	void	StopTrace();
 
-	int		GetAddr(int at);
+	bool	GetAddress(int at, sockaddr_storage *out, int *out_len);
 	int		GetName(int at, TCHAR *n);
 	int		GetBest(int at);
 	int		GetWorst(int at);
@@ -67,7 +63,7 @@ public:
 	int		GetXmit(int at);
 	int		GetMax();
 
-	void	SetAddr(int at, __int32 addr);
+	void	SetAddress(int at, const sockaddr_storage *addr, int len);
 	void	SetName(int at, const TCHAR *n);
 	void	SetNameIfEmpty(int at, const TCHAR *n);
 	void	SetBest(int at, int current);
@@ -77,18 +73,18 @@ public:
 	void	AddXmit(int at);
 
 	WinMTRDialog		*wmtrdlg;
-	__int32				last_remote_addr;
 	bool				tracing;
 	bool				initialized;
-    HANDLE				hICMP;
-	LPFNICMPCREATEFILE	lpfnIcmpCreateFile;
-	LPFNICMPCLOSEHANDLE lpfnIcmpCloseHandle;
-	LPFNICMPSENDECHO	lpfnIcmpSendEcho;
+	HANDLE				hICMP;				// per-trace, created in DoTrace
+	sockaddr_storage	last_remote_addr;	// traced target address
+	int					last_remote_len;
+	sockaddr_in6		v6_source;			// source address for Icmp6SendEcho2
+
 private:
-	HINSTANCE			hICMP_DLL;
+	bool	DetermineV6Source(const sockaddr_in6 *dest, sockaddr_in6 *src);
 
     struct s_nethost	host[MaxHost];
-	HANDLE				ghMutex; 
+	HANDLE				ghMutex;
 };
 
 #endif	// ifndef WINMTRNET_H_

@@ -1,7 +1,15 @@
 //*****************************************************************************
 // FILE:            WinMTRNet.cpp
 //
+// DESCRIPTION:     Network core for the MTR trace. The legacy ICMP.DLL
+//                  interface has been replaced with the documented IP
+//                  Helper API, which also brings IPv6 support:
+//                  - IPv4 echo requests go through IcmpSendEcho2
+//                  - IPv6 echo requests go through Icmp6SendEcho2
+//                  - reverse DNS uses GetNameInfoW (both families)
+//                  - address formatting uses InetNtopW
 //*****************************************************************************
+
 #include "WinMTRGlobal.h"
 #include "WinMTRNet.h"
 #include "WinMTRDialog.h"
@@ -19,13 +27,13 @@
 #define TRACE_MSG(msg)
 #endif
 
-#define IPFLAG_DONT_FRAGMENT	0x02
 #define MAX_HOPS				30
 
 struct trace_thread {
-	int			address;
-	WinMTRNet	*winmtr;
-	int			ttl;
+	sockaddr_storage	address;
+	int					address_len;
+	WinMTRNet			*winmtr;
+	int					ttl;
 };
 
 struct dns_resolver_thread {
@@ -36,43 +44,24 @@ struct dns_resolver_thread {
 void TraceThread(void *p);
 void DnsResolverThread(void *p);
 
+static bool SameAddress(const sockaddr_storage *a, const sockaddr_storage *b);
+static bool IsZeroAddress(const sockaddr_storage *a);
+
 WinMTRNet::WinMTRNet(WinMTRDialog *wp) {
-	
+
 	ghMutex = CreateMutex(NULL, FALSE, NULL);
 	tracing=false;
 	initialized = false;
 	wmtrdlg = wp;
+	hICMP = INVALID_HANDLE_VALUE;
+	memset(&last_remote_addr, 0, sizeof(last_remote_addr));
+	last_remote_len = 0;
+	memset(&v6_source, 0, sizeof(v6_source));
 	WSADATA wsaData;
 
     if( WSAStartup(MAKEWORD(2, 2), &wsaData) ) {
         AfxMessageBox(_T("Failed initializing windows sockets library!"));
 		return;
-    }
-
-    hICMP_DLL =  LoadLibrary(_T("ICMP.DLL"));
-    if (hICMP_DLL == 0) {
-        AfxMessageBox(_T("Failed: Unable to locate ICMP.DLL!"));
-        return;
-    }
-
-    /* 
-     * Get pointers to ICMP.DLL functions
-     */
-    lpfnIcmpCreateFile  = (LPFNICMPCREATEFILE)GetProcAddress(hICMP_DLL,"IcmpCreateFile");
-    lpfnIcmpCloseHandle = (LPFNICMPCLOSEHANDLE)GetProcAddress(hICMP_DLL,"IcmpCloseHandle");
-    lpfnIcmpSendEcho    = (LPFNICMPSENDECHO)GetProcAddress(hICMP_DLL,"IcmpSendEcho");
-    if ((!lpfnIcmpCreateFile) || (!lpfnIcmpCloseHandle) || (!lpfnIcmpSendEcho)) {
-        AfxMessageBox(_T("Wrong ICMP.DLL system library !"));
-        return;
-    }
-
-    /*
-     * IcmpCreateFile() - Open the ping service
-     */
-    hICMP = (HANDLE) lpfnIcmpCreateFile();
-    if (hICMP == INVALID_HANDLE_VALUE) {
-        AfxMessageBox(_T("Error in ICMP.DLL !"));
-        return;
     }
 
 	ResetHops();
@@ -84,16 +73,14 @@ WinMTRNet::WinMTRNet(WinMTRDialog *wp) {
 WinMTRNet::~WinMTRNet()
 {
 	if(initialized) {
-		/*
-		 * IcmpCloseHandle - Close the ICMP handle
-		 */
-		lpfnIcmpCloseHandle(hICMP);
+		if(hICMP != INVALID_HANDLE_VALUE) {
+			IcmpCloseHandle(hICMP);
+			hICMP = INVALID_HANDLE_VALUE;
+		}
 
 		// Shut down...
-		FreeLibrary(hICMP_DLL);
-
 		WSACleanup();
-	
+
 		CloseHandle(ghMutex);
 	}
 }
@@ -101,7 +88,8 @@ WinMTRNet::~WinMTRNet()
 void WinMTRNet::ResetHops()
 {
 	for(int i = 0; i < MaxHost;i++) {
-		host[i].addr = 0;
+		memset(&host[i].addr, 0, sizeof(host[i].addr));
+		host[i].addrlen = 0;
 		host[i].xmit = 0;
 		host[i].returned = 0;
 		host[i].total = 0;
@@ -115,7 +103,38 @@ void WinMTRNet::ResetHops()
 	}
 }
 
-void WinMTRNet::DoTrace(int address)
+//*****************************************************************************
+// WinMTRNet::DetermineV6Source
+//
+// Icmp6SendEcho2 wants the local IPv6 source address to send from. A UDP
+// connect() to the destination makes the stack pick the route (and thus
+// the source) without sending any packet; getsockname then reveals it.
+//*****************************************************************************
+bool WinMTRNet::DetermineV6Source(const sockaddr_in6 *dest, sockaddr_in6 *src)
+{
+	memset(src, 0, sizeof(*src));
+	src->sin6_family = AF_INET6;
+
+	SOCKET s = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+	if (s == INVALID_SOCKET)
+		return false;
+
+	bool ok = false;
+	if (connect(s, (const SOCKADDR *)dest, sizeof(*dest)) == 0) {
+		sockaddr_in6 local;
+		int locallen = sizeof(local);
+		if (getsockname(s, (SOCKADDR *)&local, &locallen) == 0) {
+			*src = local;
+			src->sin6_family = AF_INET6;
+			src->sin6_port = 0;
+			ok = true;
+		}
+	}
+	closesocket(s);
+	return ok;
+}
+
+void WinMTRNet::DoTrace(const sockaddr_storage &address, int address_len)
 {
 	HANDLE hThreads[MAX_HOPS];
 	tracing = true;
@@ -123,17 +142,41 @@ void WinMTRNet::DoTrace(int address)
 	ResetHops();
 
 	last_remote_addr = address;
+	last_remote_len = address_len;
+
+	if (address.ss_family == AF_INET) {
+		hICMP = IcmpCreateFile();
+	} else if (address.ss_family == AF_INET6) {
+		hICMP = Icmp6CreateFile();
+		// Find the local source address the OS would use for this target;
+		// fall back to the unspecified address if the probe fails.
+		if (!DetermineV6Source((const sockaddr_in6 *)&address, &v6_source)) {
+			memset(&v6_source, 0, sizeof(v6_source));
+			v6_source.sin6_family = AF_INET6;
+		}
+	} else {
+		hICMP = INVALID_HANDLE_VALUE;
+	}
+
+	if (hICMP == INVALID_HANDLE_VALUE) {
+		tracing = false;
+		return;
+	}
 
 	// one thread per TTL value
 	for(int i = 0; i < MAX_HOPS; i++) {
 		trace_thread *current = new trace_thread;
 		current->address = address;
+		current->address_len = address_len;
 		current->winmtr = this;
 		current->ttl = i + 1;
 		hThreads[i] = (HANDLE)_beginthread(TraceThread, 0 , current);
 	}
 
 	WaitForMultipleObjects(MAX_HOPS, hThreads, TRUE, INFINITE);
+
+	IcmpCloseHandle(hICMP);
+	hICMP = INVALID_HANDLE_VALUE;
 }
 
 void WinMTRNet::StopTrace()
@@ -145,22 +188,24 @@ void TraceThread(void *p)
 {
 	trace_thread* current = (trace_thread*)p;
 	WinMTRNet *wmtrnet = current->winmtr;
-	TRACE_MSG(_T("Threaad with TTL=") << current->ttl << " started.");
+	TRACE_MSG(_T("Thread with TTL=") << current->ttl << _T(" started."));
 
-    IPINFO			stIPInfo, *lpstIPInfo;
-    DWORD			dwReplyCount;
 	char			achReqData[8192];
-	int				nDataLen									= wmtrnet->wmtrdlg->pingsize;
-	char			achRepData[sizeof(ICMPECHO) + 8192];
+	int				nDataLen							= wmtrnet->wmtrdlg->pingsize;
+	// v4: reply struct + payload + 8 bytes for ICMP errors (per MSDN)
+	char			achRepData4[sizeof(ICMP_ECHO_REPLY) + 8192 + 8];
+	// v6: additionally reserve space for the IO_STATUS_BLOCK
+	char			achRepData6[sizeof(ICMPV6_ECHO_REPLY) + 8192 + 8 + 24];
 
+    IP_OPTION_INFORMATION stIPInfo;
 
     /*
-     * Init IPInfo structure
+     * Init IP option information structure
      */
-    lpstIPInfo				= &stIPInfo;
-    stIPInfo.Ttl			= current->ttl;
+    ZeroMemory(&stIPInfo, sizeof(stIPInfo));
+    stIPInfo.Ttl			= (UCHAR)current->ttl;
     stIPInfo.Tos			= 0;
-    stIPInfo.Flags			= IPFLAG_DONT_FRAGMENT;
+    stIPInfo.Flags			= IP_FLAG_DF;
     stIPInfo.OptionsSize	= 0;
     stIPInfo.OptionsData	= NULL;
 
@@ -173,7 +218,6 @@ void TraceThread(void *p)
 
     while(wmtrnet->tracing) {
 
-		// For some strange reason, ICMP API is not filling the TTL for icmp echo reply
 		// Check if the current thread should be closed
 		if( current->ttl > wmtrnet->GetMax() ) break;
 
@@ -187,22 +231,55 @@ void TraceThread(void *p)
 		DWORD period_ms = (DWORD)(wmtrnet->wmtrdlg->interval * 1000.0);
 		DWORD started = GetTickCount();
 
-		dwReplyCount = wmtrnet->lpfnIcmpSendEcho(wmtrnet->hICMP, current->address, achReqData, nDataLen, lpstIPInfo, achRepData, sizeof(achRepData), ECHO_REPLY_TIMEOUT);
+		DWORD dwReplyCount = 0;
+		ULONG replyStatus = 0;
+		ULONG replyRtt = 0;
+		sockaddr_storage reply_addr;
+		int reply_len = 0;
+		memset(&reply_addr, 0, sizeof(reply_addr));
 
-		PICMPECHO icmp_echo_reply = (PICMPECHO)achRepData;
+		if (current->address.ss_family == AF_INET) {
+			const sockaddr_in *dst = (const sockaddr_in *)&current->address;
+			dwReplyCount = IcmpSendEcho2(wmtrnet->hICMP, NULL, NULL, NULL,
+							dst->sin_addr.s_addr,
+							achReqData, (WORD)nDataLen, &stIPInfo,
+							achRepData4, sizeof(achRepData4), ECHO_REPLY_TIMEOUT);
+			if (dwReplyCount != 0) {
+				PICMP_ECHO_REPLY reply = (PICMP_ECHO_REPLY)achRepData4;
+				replyStatus = reply->Status;
+				replyRtt = reply->RoundTripTime;
+				sockaddr_in *a4 = (sockaddr_in *)&reply_addr;
+				a4->sin_family = AF_INET;
+				a4->sin_addr.s_addr = reply->Address;
+				reply_len = sizeof(sockaddr_in);
+			}
+		} else {
+			sockaddr_in6 source = wmtrnet->v6_source;
+			dwReplyCount = Icmp6SendEcho2(wmtrnet->hICMP, NULL, NULL, NULL,
+							&source, (sockaddr_in6 *)&current->address,
+							achReqData, (WORD)nDataLen, &stIPInfo,
+							achRepData6, sizeof(achRepData6), ECHO_REPLY_TIMEOUT);
+			if (dwReplyCount != 0) {
+				PICMPV6_ECHO_REPLY reply = (PICMPV6_ECHO_REPLY)achRepData6;
+				replyStatus = reply->Status;
+				replyRtt = reply->RoundTripTime;
+				memcpy(&reply_addr, &reply->Address, sizeof(sockaddr_in6));
+				reply_len = sizeof(sockaddr_in6);
+			}
+		}
 
 		wmtrnet->AddXmit(current->ttl - 1);
 		if (dwReplyCount != 0) {
-			TRACE_MSG(_T("TTL ") << current->ttl << _T(" reply TTL ") << icmp_echo_reply->Options.Ttl << _T(" Status ") << icmp_echo_reply->Status << _T(" Reply count ") << dwReplyCount);
+			TRACE_MSG(_T("TTL ") << current->ttl << _T(" Status ") << replyStatus << _T(" Reply count ") << dwReplyCount);
 
-			switch(icmp_echo_reply->Status) {
+			switch(replyStatus) {
 				case IP_SUCCESS:
 				case IP_TTL_EXPIRED_TRANSIT:
-					wmtrnet->SetLast(current->ttl - 1, icmp_echo_reply->RoundTripTime);
-					wmtrnet->SetBest(current->ttl - 1, icmp_echo_reply->RoundTripTime);
-					wmtrnet->SetWorst(current->ttl - 1, icmp_echo_reply->RoundTripTime);
+					wmtrnet->SetLast(current->ttl - 1, (int)replyRtt);
+					wmtrnet->SetBest(current->ttl - 1, (int)replyRtt);
+					wmtrnet->SetWorst(current->ttl - 1, (int)replyRtt);
 					wmtrnet->AddReturned(current->ttl - 1);
-					wmtrnet->SetAddr(current->ttl - 1, icmp_echo_reply->Address);
+					wmtrnet->SetAddress(current->ttl - 1, &reply_addr, reply_len);
 				break;
 				// Status texts are informational: they must not clobber a
 				// hostname already resolved for this hop, so they go in only
@@ -277,35 +354,55 @@ void TraceThread(void *p)
 
     } /* end ping loop */
 
-	TRACE_MSG(_T("Thread with TTL=") << current->ttl << " stopped.");
+	TRACE_MSG(_T("Thread with TTL=") << current->ttl << _T(" stopped."));
 
 	delete current;
 	_endthread();
 }
 
-int WinMTRNet::GetAddr(int at)
+//*****************************************************************************
+// WinMTRNet::GetAddress
+//
+// Copies the hop address into *out. Returns false when the hop has not
+// answered yet (or the index is out of range).
+//*****************************************************************************
+bool WinMTRNet::GetAddress(int at, sockaddr_storage *out, int *out_len)
 {
-	if(at < 0 || at >= MaxHost) return 0;
+	if(at < 0 || at >= MaxHost || out == NULL) return false;
 	WaitForSingleObject(ghMutex, INFINITE);
-	int addr = ntohl(host[at].addr);
+	if (IsZeroAddress(&host[at].addr)) {
+		ReleaseMutex(ghMutex);
+		return false;
+	}
+	*out = host[at].addr;
+	if (out_len != NULL) *out_len = host[at].addrlen;
 	ReleaseMutex(ghMutex);
-	return addr;
+	return true;
 }
 
+//*****************************************************************************
+// WinMTRNet::GetName
+//
+// Returns the resolved host name, or the address in textual form when no
+// name is available. n must hold at least 255 TCHARs.
+//*****************************************************************************
 int WinMTRNet::GetName(int at, TCHAR *n)
 {
 	if(at < 0 || at >= MaxHost || n == NULL) return -1;
 	WaitForSingleObject(ghMutex, INFINITE);
 	if(host[at].name[0] == _T('\0')) {
-		int addr = GetAddr(at);
-		_stprintf (	n, _T("%d.%d.%d.%d"),
-							(addr >> 24) & 0xff,
-							(addr >> 16) & 0xff,
-							(addr >> 8) & 0xff,
-							addr & 0xff
-		);
-		if(addr==0)
-			_tcscpy(n,_T(""));
+		if(!IsZeroAddress(&host[at].addr)) {
+			const void *paddr = (host[at].addr.ss_family == AF_INET)
+				? (const void *)&((sockaddr_in *)&host[at].addr)->sin_addr
+				: (const void *)&((sockaddr_in6 *)&host[at].addr)->sin6_addr;
+			WCHAR ipbuf[64];
+			if(InetNtopW(host[at].addr.ss_family, (PVOID)paddr, ipbuf, 64) != NULL)
+				_stprintf(n, _T("%s"), ipbuf);
+			else
+				n[0] = _T('\0');
+		} else {
+			n[0] = _T('\0');
+		}
 	} else {
 		_tcscpy(n, host[at].name);
 	}
@@ -315,6 +412,7 @@ int WinMTRNet::GetName(int at, TCHAR *n)
 
 int WinMTRNet::GetBest(int at)
 {
+	if(at < 0 || at >= MaxHost) return 0;
 	WaitForSingleObject(ghMutex, INFINITE);
 	int ret = (host[at].best == INT_MAX) ? 0 : host[at].best;
 	ReleaseMutex(ghMutex);
@@ -323,6 +421,7 @@ int WinMTRNet::GetBest(int at)
 
 int WinMTRNet::GetWorst(int at)
 {
+	if(at < 0 || at >= MaxHost) return 0;
 	WaitForSingleObject(ghMutex, INFINITE);
 	int ret = host[at].worst;
 	ReleaseMutex(ghMutex);
@@ -331,6 +430,7 @@ int WinMTRNet::GetWorst(int at)
 
 int WinMTRNet::GetAvg(int at)
 {
+	if(at < 0 || at >= MaxHost) return 0;
 	WaitForSingleObject(ghMutex, INFINITE);
 	int ret = host[at].returned == 0 ? 0 : host[at].total / host[at].returned;
 	ReleaseMutex(ghMutex);
@@ -339,6 +439,7 @@ int WinMTRNet::GetAvg(int at)
 
 int WinMTRNet::GetPercent(int at)
 {
+	if(at < 0 || at >= MaxHost) return 0;
 	WaitForSingleObject(ghMutex, INFINITE);
 	// Round the loss ratio instead of truncating twice: 2/3 lost is 67%,
 	// not 66% or 34% depending on the division order.
@@ -349,6 +450,7 @@ int WinMTRNet::GetPercent(int at)
 
 int WinMTRNet::GetLast(int at)
 {
+	if(at < 0 || at >= MaxHost) return 0;
 	WaitForSingleObject(ghMutex, INFINITE);
 	int ret = host[at].last;
 	ReleaseMutex(ghMutex);
@@ -356,7 +458,8 @@ int WinMTRNet::GetLast(int at)
 }
 
 int WinMTRNet::GetReturned(int at)
-{ 
+{
+	if(at < 0 || at >= MaxHost) return 0;
 	WaitForSingleObject(ghMutex, INFINITE);
 	int ret = host[at].returned;
 	ReleaseMutex(ghMutex);
@@ -364,7 +467,8 @@ int WinMTRNet::GetReturned(int at)
 }
 
 int WinMTRNet::GetXmit(int at)
-{ 
+{
+	if(at < 0 || at >= MaxHost) return 0;
 	WaitForSingleObject(ghMutex, INFINITE);
 	int ret = host[at].xmit;
 	ReleaseMutex(ghMutex);
@@ -378,32 +482,35 @@ int WinMTRNet::GetMax()
 
 	// first match: traced address responds on ping requests, and the address is in the hosts list
 	for(int i = 0; i < MAX_HOPS; i++) {
-		if(host[i].addr == last_remote_addr) {
+		if(SameAddress(&host[i].addr, &last_remote_addr)) {
 			max = i + 1;
 			break;
 		}
 	}
 
-	// second match:  traced address doesn't responds on ping requests
+	// second match:  traced address doesn't respond on ping requests
 	if(max == MAX_HOPS) {
-		while((max > 1) && (host[max - 1].addr == host[max - 2].addr) && (host[max - 1].addr != 0) ) max--;
+		while((max > 1) && !IsZeroAddress(&host[max - 1].addr)
+				&& SameAddress(&host[max - 1].addr, &host[max - 2].addr)) max--;
 	}
 
 	ReleaseMutex(ghMutex);
 	return max;
 }
 
-void WinMTRNet::SetAddr(int at, __int32 addr)
+void WinMTRNet::SetAddress(int at, const sockaddr_storage *addr, int len)
 {
-	if(at < 0 || at >= MaxHost) return;
+	if(at < 0 || at >= MaxHost || addr == NULL) return;
 	WaitForSingleObject(ghMutex, INFINITE);
-	if(host[at].addr == 0 && addr != 0) {
-		TRACE_MSG(_T("Start DnsResolverThread for new address ") << addr << _T(". Old addr value was ") << host[at].addr);
-		host[at].addr = addr;
+	if(IsZeroAddress(&host[at].addr) && !IsZeroAddress(addr)) {
+		TRACE_MSG(_T("Start DnsResolverThread for new hop address."));
+		host[at].addr = *addr;
+		host[at].addrlen = len;
 		dns_resolver_thread *dnt = new dns_resolver_thread;
 		dnt->index = at;
 		dnt->winmtr = this;
 		if(wmtrdlg->useDNS) _beginthread(DnsResolverThread, 0, dnt);
+		else delete dnt;	// no resolver thread will free it
 	}
 
 	ReleaseMutex(ghMutex);
@@ -477,28 +584,65 @@ void WinMTRNet::AddXmit(int at)
 	ReleaseMutex(ghMutex);
 }
 
+//*****************************************************************************
+// DnsResolverThread
+//
+// Resolves one hop address to a host name with GetNameInfoW (works for
+// IPv4 and IPv6) and falls back to the textual address on failure.
+//*****************************************************************************
 void DnsResolverThread(void *p)
 {
 	TRACE_MSG(_T("DNS resolver thread started."));
 	dns_resolver_thread *dnt = (dns_resolver_thread*)p;
 	WinMTRNet* wn = dnt->winmtr;
 
-	struct hostent *phent ;
-
-	TCHAR buf[100];
-	int addr = wn->GetAddr(dnt->index);
-	_stprintf (buf, _T("%d.%d.%d.%d"), (addr >> 24) & 0xff, (addr >> 16) & 0xff, (addr >> 8) & 0xff, addr & 0xff);
-
-	int haddr = htonl(addr);
-	phent = gethostbyaddr( (const char*)&haddr, sizeof(int), AF_INET);
-
-	if(phent) {
-		wn->SetName(dnt->index, CString(phent->h_name));
-	} else {
-		wn->SetName(dnt->index, buf);
+	sockaddr_storage ss;
+	int len = 0;
+	if (wn->GetAddress(dnt->index, &ss, &len) && len > 0) {
+		WCHAR namebuf[NI_MAXHOST];
+		if (GetNameInfoW((const SOCKADDR *)&ss, len, namebuf, NI_MAXHOST, NULL, 0, 0) == 0) {
+			wn->SetName(dnt->index, CString(namebuf));
+		} else {
+			const void *paddr = (ss.ss_family == AF_INET)
+				? (const void *)&((sockaddr_in *)&ss)->sin_addr
+				: (const void *)&((sockaddr_in6 *)&ss)->sin6_addr;
+			WCHAR ipbuf[64];
+			if (InetNtopW(ss.ss_family, (PVOID)paddr, ipbuf, 64) != NULL)
+				wn->SetName(dnt->index, CString(ipbuf));
+		}
 	}
 
 	delete dnt;
 	TRACE_MSG(_T("DNS resolver thread stopped."));
 	_endthread();
+}
+
+//*****************************************************************************
+// Address comparison helpers
+//*****************************************************************************
+
+static bool SameAddress(const sockaddr_storage *a, const sockaddr_storage *b)
+{
+	if (a->ss_family != b->ss_family) return false;
+	if (a->ss_family == AF_INET) {
+		return memcmp(&((const sockaddr_in *)a)->sin_addr,
+		              &((const sockaddr_in *)b)->sin_addr, 4) == 0;
+	}
+	if (a->ss_family == AF_INET6) {
+		return memcmp(&((const sockaddr_in6 *)a)->sin6_addr,
+		              &((const sockaddr_in6 *)b)->sin6_addr, 16) == 0;
+	}
+	return false;
+}
+
+static bool IsZeroAddress(const sockaddr_storage *a)
+{
+	if (a->ss_family == AF_INET) {
+		return ((const sockaddr_in *)a)->sin_addr.s_addr == 0;
+	}
+	if (a->ss_family == AF_INET6) {
+		const sockaddr_in6 *a6 = (const sockaddr_in6 *)a;
+		return memcmp(&a6->sin6_addr, &in6addr_any, sizeof(in6_addr)) == 0;
+	}
+	return true;	// treat anything unknown as empty
 }

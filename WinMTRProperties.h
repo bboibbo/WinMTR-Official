@@ -30,7 +30,7 @@ public:
 	enum { IDD = IDD_DIALOG_PROPERTIES };
 
 	TCHAR	host[255];
-	TCHAR	ip[16];
+	TCHAR	ip[64];		// IPv6 literals need up to 45 characters
 	TCHAR	comment[255];
 
 	float	ping_last;
