@@ -31,7 +31,7 @@ As you can see, WinMTR requires no other installation effort.
 
 1. Start WinMTR
 2. Write the name or IP of the host (e.g. `github.com`)
-3. Press the **Options** button to configure ping size, maximum hops and ping interval (the defaults are OK)
+3. Press the **Options** button to configure ping size, host history size and ping interval (the defaults are OK)
 4. Push the **Start** button and wait
 5. Copy or export the results in text or HTML format — useful if you want to document or file a complaint with your ISP
 6. Click on **Clear History** to remove the hosts you have previously traced
@@ -48,7 +48,7 @@ winmtr github.com    # Trace a host
 Usually this has to do with antivirus or firewall applications. Disable them when debugging or using WinMTR, or configure them properly.
 
 **I get an error saying the program cannot be executed.**
-You are running the 64-bit version on a 32-bit platform. Try the `WinMTR.exe` in the `WinMTR_x32` folder.
+You are running the 64-bit version on a 32-bit platform. Try the `WinMTR.exe` in the `WinMTR-32` folder.
 
 **I get an error not listed here.**
 Please report it to us to make sure it's not a bug in the application.

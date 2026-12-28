@@ -13,12 +13,16 @@
 #include <sstream>
 #include "afxlinkctrl.h"
 
+#ifdef _DEBUG
 #define TRACE_MSG(msg)										\
 	{														\
 	std::ostringstream dbg_msg(std::ostringstream::out);	\
 	dbg_msg << msg << std::endl;							\
 	OutputDebugString(dbg_msg.str().c_str());				\
 	}
+#else
+#define TRACE_MSG(msg)
+#endif
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -66,6 +70,7 @@ WinMTRDialog::WinMTRDialog(CWnd* pParent)
 {
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
 	m_autostart = 0;
+	trace_addr = 0;
 	useDNS = DEFAULT_DNS;
 	interval = DEFAULT_INTERVAL;
 	pingsize = DEFAULT_PING_SIZE;
@@ -215,60 +220,53 @@ BOOL WinMTRDialog::InitRegistry()
 	DWORD res, tmp_dword, value_size;
 	LONG r;
 
-	r = RegCreateKeyEx(	HKEY_CURRENT_USER, 
-					"Software", 
-					0, 
+	r = RegCreateKeyEx(	HKEY_CURRENT_USER,
+					"Software\\WinMTR",
+					0,
 					NULL,
 					REG_OPTION_NON_VOLATILE,
 					KEY_ALL_ACCESS,
 					NULL,
 					&hKey,
 					&res);
-	if( r != ERROR_SUCCESS) 
+	if( r != ERROR_SUCCESS)
 		return FALSE;
 
-	r = RegCreateKeyEx(	hKey, 
-					"WinMTR", 
-					0, 
-					NULL,
-					REG_OPTION_NON_VOLATILE,
-					KEY_ALL_ACCESS,
-					NULL,
-					&hKey,
-					&res);
-	if( r != ERROR_SUCCESS) 
-		return FALSE;
+	RegSetValueEx(hKey,"Version", 0, REG_SZ, (const unsigned char *)WINMTR_VERSION, (DWORD)strlen(WINMTR_VERSION)+1);
+	RegSetValueEx(hKey,"License", 0, REG_SZ, (const unsigned char *)WINMTR_LICENSE, (DWORD)strlen(WINMTR_LICENSE)+1);
+	RegSetValueEx(hKey,"HomePage", 0, REG_SZ, (const unsigned char *)WINMTR_HOMEPAGE, (DWORD)strlen(WINMTR_HOMEPAGE)+1);
 
-	RegSetValueEx(hKey,"Version", 0, REG_SZ, (const unsigned char *)WINMTR_VERSION, sizeof(WINMTR_VERSION)+1);
-	RegSetValueEx(hKey,"License", 0, REG_SZ, (const unsigned char *)WINMTR_LICENSE, sizeof(WINMTR_LICENSE)+1);
-	RegSetValueEx(hKey,"HomePage", 0, REG_SZ, (const unsigned char *)WINMTR_HOMEPAGE, sizeof(WINMTR_HOMEPAGE)+1);
-
-	r = RegCreateKeyEx(	hKey, 
-					"Config", 
-					0, 
+	r = RegCreateKeyEx(	HKEY_CURRENT_USER,
+					"Software\\WinMTR\\Config",
+					0,
 					NULL,
 					REG_OPTION_NON_VOLATILE,
 					KEY_ALL_ACCESS,
 					NULL,
 					&hKey_v,
 					&res);
-	if( r != ERROR_SUCCESS) 
+	if( r != ERROR_SUCCESS) {
+		RegCloseKey(hKey);
 		return FALSE;
+	}
 
+	value_size = sizeof(DWORD);
 	if(RegQueryValueEx(hKey_v, "PingSize", 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
 		tmp_dword = pingsize;
 		RegSetValueEx(hKey_v,"PingSize", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 	} else {
-		if(!hasPingsizeFromCmdLine) pingsize = tmp_dword;
+		if(!hasPingsizeFromCmdLine) pingsize = ClampPingSize((int)tmp_dword);
 	}
-	
+
+	value_size = sizeof(DWORD);
 	if(RegQueryValueEx(hKey_v, "MaxLRU", 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
 		tmp_dword = maxLRU;
 		RegSetValueEx(hKey_v,"MaxLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 	} else {
-		if(!hasMaxLRUFromCmdLine) maxLRU = tmp_dword;
+		if(!hasMaxLRUFromCmdLine) maxLRU = ClampMaxLRU((int)tmp_dword);
 	}
-	
+
+	value_size = sizeof(DWORD);
 	if(RegQueryValueEx(hKey_v, "UseDNS", 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
 		tmp_dword = useDNS ? 1 : 0;
 		RegSetValueEx(hKey_v,"UseDNS", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
@@ -276,36 +274,42 @@ BOOL WinMTRDialog::InitRegistry()
 		if(!hasUseDNSFromCmdLine) useDNS = (BOOL)tmp_dword;
 	}
 
+	value_size = sizeof(DWORD);
 	if(RegQueryValueEx(hKey_v, "Interval", 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
 		tmp_dword = (DWORD)(interval * 1000);
 		RegSetValueEx(hKey_v,"Interval", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 	} else {
-		if(!hasIntervalFromCmdLine) interval = (float)tmp_dword / 1000.0;
+		if(!hasIntervalFromCmdLine) interval = ClampInterval((float)tmp_dword / 1000.0);
 	}
+	RegCloseKey(hKey_v);
 
-	r = RegCreateKeyEx(	hKey, 
-					"LRU", 
-					0, 
+	r = RegCreateKeyEx(	HKEY_CURRENT_USER,
+					"Software\\WinMTR\\LRU",
+					0,
 					NULL,
 					REG_OPTION_NON_VOLATILE,
 					KEY_ALL_ACCESS,
 					NULL,
 					&hKey_v,
 					&res);
-	if( r != ERROR_SUCCESS) 
+	if( r != ERROR_SUCCESS) {
+		RegCloseKey(hKey);
 		return FALSE;
+	}
+	value_size = sizeof(DWORD);
 	if(RegQueryValueEx(hKey_v, "NrLRU", 0, NULL, (unsigned char *)&tmp_dword, &value_size) != ERROR_SUCCESS) {
 		tmp_dword = nrLRU;
 		RegSetValueEx(hKey_v,"NrLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 	} else {
 		char key_name[20];
-		unsigned char str_host[255];
-		nrLRU = tmp_dword;
+		unsigned char str_host[256];
+		nrLRU = (int)tmp_dword;
+		if(nrLRU < 0 || nrLRU > 1000) nrLRU = 0;
 		for(int i=0;i<maxLRU;i++) {
 			sprintf(key_name,"Host%d", i+1);
-			if((r = RegQueryValueEx(hKey_v, key_name, 0, NULL, NULL, &value_size)) == ERROR_SUCCESS) {
-				RegQueryValueEx(hKey_v, key_name, 0, NULL, str_host, &value_size);
-				str_host[value_size]='\0';
+			value_size = sizeof(str_host) - 1;
+			if(RegQueryValueEx(hKey_v, key_name, 0, NULL, str_host, &value_size) == ERROR_SUCCESS) {
+				str_host[value_size < sizeof(str_host) ? value_size : sizeof(str_host) - 1] = '\0';
 				m_comboHost.AddString((CString)str_host);
 			}
 		}
@@ -489,7 +493,8 @@ void WinMTRDialog::OnDblclkList(NMHDR* pNMHDR, LRESULT* pResult)
 void WinMTRDialog::SetHostName(const char *host)
 {
 	m_autostart = 1;
-	strncpy(msz_defaulthostname,host,1000);
+	strncpy(msz_defaulthostname,host,sizeof(msz_defaulthostname)-1);
+	msz_defaulthostname[sizeof(msz_defaulthostname)-1] = '\0';
 }
 
 
@@ -499,7 +504,7 @@ void WinMTRDialog::SetHostName(const char *host)
 //*****************************************************************************
 void WinMTRDialog::SetPingSize(int ps)
 {
-	pingsize = ps;
+	pingsize = ClampPingSize(ps);
 }
 
 //*****************************************************************************
@@ -508,7 +513,7 @@ void WinMTRDialog::SetPingSize(int ps)
 //*****************************************************************************
 void WinMTRDialog::SetMaxLRU(int mlru)
 {
-	maxLRU = mlru;
+	maxLRU = ClampMaxLRU(mlru);
 }
 
 
@@ -518,7 +523,7 @@ void WinMTRDialog::SetMaxLRU(int mlru)
 //*****************************************************************************
 void WinMTRDialog::SetInterval(float i)
 {
-	interval = i;
+	interval = ClampInterval(i);
 }
 
 //*****************************************************************************
@@ -569,22 +574,19 @@ void WinMTRDialog::OnRestart()
 
 				HKEY hKey;
 				DWORD tmp_dword;
-				LONG r;
 				char key_name[20];
 
-				r = RegOpenKeyEx(	HKEY_CURRENT_USER, "Software", 0, KEY_ALL_ACCESS,&hKey);
-				r = RegOpenKeyEx(	hKey, "WinMTR", 0, KEY_ALL_ACCESS, &hKey);
-				r = RegOpenKeyEx(	hKey, "LRU", 0, KEY_ALL_ACCESS, &hKey);
+				if(RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\WinMTR\\LRU", 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
+					if(nrLRU >= maxLRU)
+						nrLRU = 0;
 
-				if(nrLRU >= maxLRU)
-					nrLRU = 0;
-				
-				nrLRU++;
-				sprintf(key_name, "Host%d", nrLRU);
-				r = RegSetValueEx(hKey,key_name, 0, REG_SZ, (const unsigned char *)(LPCTSTR)sHost, strlen((LPCTSTR)sHost)+1);
-				tmp_dword = nrLRU;
-				r = RegSetValueEx(hKey,"NrLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
-				RegCloseKey(hKey);
+					nrLRU++;
+					sprintf(key_name, "Host%d", nrLRU);
+					RegSetValueEx(hKey,key_name, 0, REG_SZ, (const unsigned char *)(LPCTSTR)sHost, (DWORD)strlen((LPCTSTR)sHost)+1);
+					tmp_dword = nrLRU;
+					RegSetValueEx(hKey,"NrLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+					RegCloseKey(hKey);
+				}
 			}
 			Transit(TRACING);
 		}
@@ -617,34 +619,30 @@ void WinMTRDialog::OnOptions()
 
 		HKEY hKey;
 		DWORD tmp_dword;
-		LONG r;
 		char key_name[20];
 
-		r = RegOpenKeyEx(	HKEY_CURRENT_USER, "Software", 0, KEY_ALL_ACCESS,&hKey);
-		r = RegOpenKeyEx(	hKey, "WinMTR", 0, KEY_ALL_ACCESS, &hKey);
-		r = RegOpenKeyEx(	hKey, "Config", 0, KEY_ALL_ACCESS, &hKey);
-		tmp_dword = pingsize;
-		RegSetValueEx(hKey,"PingSize", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
-		tmp_dword = maxLRU;
-		RegSetValueEx(hKey,"MaxLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
-		tmp_dword = useDNS ? 1 : 0;
-		RegSetValueEx(hKey,"UseDNS", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
-		tmp_dword = (DWORD)(interval * 1000);
-		RegSetValueEx(hKey,"Interval", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
-		RegCloseKey(hKey);
-		if(maxLRU<nrLRU) {
-			r = RegOpenKeyEx(	HKEY_CURRENT_USER, "Software", 0, KEY_ALL_ACCESS,&hKey);
-			r = RegOpenKeyEx(	hKey, "WinMTR", 0, KEY_ALL_ACCESS, &hKey);
-			r = RegOpenKeyEx(	hKey, "LRU", 0, KEY_ALL_ACCESS, &hKey);
-
-			for(int i = maxLRU; i<=nrLRU; i++) {
-					sprintf(key_name, "Host%d", i);
-					r = RegDeleteValue(hKey,key_name);
-			}
-			nrLRU = maxLRU;
-			tmp_dword = nrLRU;
-			r = RegSetValueEx(hKey,"NrLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+		if(RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\WinMTR\\Config", 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
+			tmp_dword = pingsize;
+			RegSetValueEx(hKey,"PingSize", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+			tmp_dword = maxLRU;
+			RegSetValueEx(hKey,"MaxLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+			tmp_dword = useDNS ? 1 : 0;
+			RegSetValueEx(hKey,"UseDNS", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+			tmp_dword = (DWORD)(interval * 1000);
+			RegSetValueEx(hKey,"Interval", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 			RegCloseKey(hKey);
+		}
+		if(maxLRU<nrLRU) {
+			if(RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\WinMTR\\LRU", 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
+				for(int i = maxLRU; i<=nrLRU; i++) {
+						sprintf(key_name, "Host%d", i);
+						RegDeleteValue(hKey,key_name);
+				}
+				nrLRU = maxLRU;
+				tmp_dword = nrLRU;
+				RegSetValueEx(hKey,"NrLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+				RegCloseKey(hKey);
+			}
 		}
 	}
 }
@@ -937,37 +935,41 @@ int WinMTRDialog::DisplayRedraw()
 //*****************************************************************************
 // WinMTRDialog::InitMTRNet
 //
-// 
+// Resolves the host entered in the combo box (name or dotted-quad IP) and
+// stores the result in trace_addr. Runs once on the UI thread before the
+// ping thread is started; the worker thread uses trace_addr directly, so
+// the address is resolved exactly once and never dereferenced unchecked
+// on a background thread.
 //*****************************************************************************
 int WinMTRDialog::InitMTRNet()
 {
 	char strtmp[255];
-	char *Hostname = strtmp;
 	char buf[255];
 	struct hostent *host;
-	m_comboHost.GetWindowText(strtmp, 255);
-   	
-	if (Hostname == NULL) Hostname = "localhost";
-   
+	m_comboHost.GetWindowText(strtmp, sizeof(strtmp));
+
 	int isIP=1;
-	char *t = Hostname;
+	char *t = strtmp;
 	while(*t) {
-		if(!isdigit(*t) && *t!='.') {
+		if(!isdigit((unsigned char)*t) && *t!='.') {
 			isIP=0;
 			break;
 		}
 		t++;
 	}
 
-	if(!isIP) {
+	if(isIP) {
+		trace_addr = inet_addr(strtmp);
+	} else {
 		sprintf(buf, "Resolving host %s...", strtmp);
 		statusBar.SetPaneText(0,buf);
-		host = gethostbyname(Hostname);
+		host = gethostbyname(strtmp);
 		if(host == NULL) {
 			statusBar.SetPaneText(0, CString((LPCSTR)IDS_STRING_SB_NAME) );
 			AfxMessageBox("Unable to resolve hostname.");
 			return 0;
 		}
+		trace_addr = *(int *)host->h_addr;
 	}
 
 	return 1;
@@ -977,48 +979,15 @@ int WinMTRDialog::InitMTRNet()
 //*****************************************************************************
 // PingThread
 //
-// 
+// Runs the trace against the address resolved by InitMTRNet(). Touches no
+// UI controls and performs no DNS of its own.
 //*****************************************************************************
 void PingThread(void *p)
 {
 	WinMTRDialog *wmtrdlg = (WinMTRDialog *)p;
 	WaitForSingleObject(wmtrdlg->traceThreadMutex, INFINITE);
 
-	struct hostent *host, *lhost;
-	char strtmp[255];
-	char *Hostname = strtmp;
-	int traddr;
-	int localaddr;
-
-	wmtrdlg->m_comboHost.GetWindowText(strtmp, 255);
-   	
-	if (Hostname == NULL) Hostname = "localhost";
-   
-	int isIP=1;
-	char *t = Hostname;
-	while(*t) {
-		if(!isdigit(*t) && *t!='.') {
-			isIP=0;
-			break;
-		}
-		t++;
-	}
-
-	if(!isIP) {
-      host = gethostbyname(Hostname);
-      traddr = *(int *)host->h_addr;
-	} else
-      traddr = inet_addr(Hostname);
-
-	lhost = gethostbyname("localhost");
-	if(lhost == NULL) {
-      AfxMessageBox("Unable to get local IP address.");
-      ReleaseMutex(wmtrdlg->traceThreadMutex);
-      return;
-	}
-	localaddr = *(int *)lhost->h_addr;
-	
-	wmtrdlg->wmtrnet->DoTrace(traddr);
+	wmtrdlg->wmtrnet->DoTrace(wmtrdlg->trace_addr);
 
 	ReleaseMutex(wmtrdlg->traceThreadMutex);
    _endthread();
@@ -1034,21 +1003,18 @@ void WinMTRDialog::ClearHistory()
 {
 	HKEY hKey;
 	DWORD tmp_dword;
-	LONG r;
 	char key_name[20];
 
-	r = RegOpenKeyEx(	HKEY_CURRENT_USER, "Software", 0, KEY_ALL_ACCESS,&hKey);
-	r = RegOpenKeyEx(	hKey, "WinMTR", 0, KEY_ALL_ACCESS, &hKey);
-	r = RegOpenKeyEx(	hKey, "LRU", 0, KEY_ALL_ACCESS, &hKey);
-
-	for(int i = 0; i<=nrLRU; i++) {
-		sprintf(key_name, "Host%d", i);
-		r = RegDeleteValue(hKey,key_name);
+	if(RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\WinMTR\\LRU", 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
+		for(int i = 0; i<=nrLRU; i++) {
+			sprintf(key_name, "Host%d", i);
+			RegDeleteValue(hKey,key_name);
+		}
+		nrLRU = 0;
+		tmp_dword = nrLRU;
+		RegSetValueEx(hKey,"NrLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
+		RegCloseKey(hKey);
 	}
-	nrLRU = 0;
-	tmp_dword = nrLRU;
-	r = RegSetValueEx(hKey,"NrLRU", 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
-	RegCloseKey(hKey);
 
 	m_comboHost.Clear();
 	m_comboHost.ResetContent();

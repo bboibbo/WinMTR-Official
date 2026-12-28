@@ -69,6 +69,11 @@ public:
 	
 	int InitMTRNet();
 
+	// Address to trace, in network byte order. Resolved once on the UI
+	// thread by InitMTRNet() before the ping thread starts, so the worker
+	// never has to touch UI controls or resolve the hostname again.
+	int trace_addr;
+
 	int DisplayRedraw();
 	void Transit(STATES new_state);
 

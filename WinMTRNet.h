@@ -69,6 +69,7 @@ public:
 
 	void	SetAddr(int at, __int32 addr);
 	void	SetName(int at, char *n);
+	void	SetNameIfEmpty(int at, const char *n);
 	void	SetBest(int at, int current);
 	void	SetWorst(int at, int current);
 	void	SetLast(int at, int last);

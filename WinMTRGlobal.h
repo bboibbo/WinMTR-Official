@@ -43,13 +43,14 @@
 #include <sys/types.h>
 #include <sys/timeb.h>
 #include <sys/stat.h>
+#include <limits.h>
 
 #include "resource.h"
 
-#define WINMTR_VERSION	"0.9"
+#define WINMTR_VERSION	"0.92"
 #define WINMTR_LICENSE	"GPL - GNU Public License"
-#define WINMTR_COPYRIGHT "WinMTR 0.9 (c) 2010-2011 Appnor MSP - Fully Managed Hosting & Cloud Provider www.appnor.com"
-#define WINMTR_HOMEPAGE	"http://WinMTR.sourceforge.net"
+#define WINMTR_COPYRIGHT "WinMTR 0.92 (c) 2010-2011 Appnor MSP - Fully Managed Hosting & Cloud Provider www.appnor.com"
+#define WINMTR_HOMEPAGE	"https://winmtr.net"
 
 #define DEFAULT_PING_SIZE	64
 #define DEFAULT_INTERVAL	1.0
@@ -100,6 +101,34 @@ const char MTR_COLS[ MTR_NR_COLS ][10] = {
 const int MTR_COL_LENGTH[ MTR_NR_COLS ] = {
 		190, 30, 50, 40, 40, 50, 50, 50, 50
 };
+
+// Input validation helpers: ping size and interval reach the ICMP worker
+// through the options dialog, the command line and the registry, so every
+// entry point must clamp them to a safe range (the echo buffers on the
+// trace thread are 8192 bytes; MINPACKET/MAXPACKET keep the payload sane).
+inline int ClampPingSize(int ps)
+{
+	if (ps < MINPACKET) ps = MINPACKET;
+	if (ps > MAXPACKET) ps = MAXPACKET;
+	return ps;
+}
+
+#define MIN_INTERVAL	0.1f
+#define MAX_INTERVAL	3600.0f
+
+inline float ClampInterval(float i)
+{
+	if (i < MIN_INTERVAL) i = MIN_INTERVAL;
+	if (i > MAX_INTERVAL) i = MAX_INTERVAL;
+	return i;
+}
+
+inline int ClampMaxLRU(int mlru)
+{
+	if (mlru < 1) mlru = 1;
+	if (mlru > 1000) mlru = 1000;
+	return mlru;
+}
 
 int gettimeofday(struct timeval* tv, struct timezone *tz);
 

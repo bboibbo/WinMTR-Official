@@ -82,20 +82,20 @@ BOOL WinMTROptions::OnInitDialog()
 //
 // 
 //*****************************************************************************
-void WinMTROptions::OnOK() 
+void WinMTROptions::OnOK()
 {
 	char tmpstr[20];
-	
+
 	useDNS = m_checkDNS.GetCheck();
 
 	m_editInterval.GetWindowText(tmpstr, 20);
-	interval = atof(tmpstr);
+	interval = ClampInterval((float)atof(tmpstr));
 
 	m_editSize.GetWindowText(tmpstr, 20);
-	pingsize = atoi(tmpstr);
-	
+	pingsize = ClampPingSize(atoi(tmpstr));
+
 	m_editMaxLRU.GetWindowText(tmpstr, 20);
-	maxLRU = atoi(tmpstr);
+	maxLRU = ClampMaxLRU(atoi(tmpstr));
 
 	CDialog::OnOK();
 }
