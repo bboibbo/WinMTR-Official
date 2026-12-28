@@ -43,17 +43,38 @@ jobs:
           )
           $p = Start-Process -FilePath $bootstrapper -ArgumentList $argList -Wait -PassThru
           Write-Host "installer exit code: $($p.ExitCode)"
-          if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {
-            Get-ChildItem "$env:TEMP\dd_*.log" -ErrorAction SilentlyContinue |
-              ForEach-Object { Get-Content $_.FullName -Tail 50 -ErrorAction SilentlyContinue }
-            exit 1
+
+          Write-Host '=== MSVC toolsets under C:\BT ==='
+          Get-ChildItem 'C:\BT\VC\Tools\MSVC' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
+          Write-Host '=== atlmfc directories ==='
+          $mfc = Get-ChildItem 'C:\BT\VC\Tools\MSVC\*\atlmfc' -ErrorAction SilentlyContinue
+          $mfc | ForEach-Object { Write-Host $_.FullName }
+
+          if (-not $mfc) {
+            Write-Host '=== atlmfc missing after install; retrying via modify ==='
+            $p2 = Start-Process -FilePath $bootstrapper -ArgumentList @(
+              'modify', '--installPath', 'C:\BT',
+              '--add', 'Microsoft.VisualStudio.Component.VC.MFC',
+              '--quiet', '--norestart', '--wait', '--nocache'
+            ) -Wait -PassThru
+            Write-Host "modify exit code: $($p2.ExitCode)"
+            Get-ChildItem 'C:\BT\VC\Tools\MSVC\*\atlmfc' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
           }
+
+          Write-Host '=== vswhere instances ==='
+          & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -all -products * -property installationPath
+
+          if (-not (Test-Path 'C:\BT\MSBuild\Current\Bin\MSBuild.exe')) { exit 1 }
 
       - name: Build
         shell: pwsh
         run: |
           $msbuild = 'C:\BT\MSBuild\Current\Bin\MSBuild.exe'
-          if (-not (Test-Path $msbuild)) { throw "MSBuild not found at $msbuild" }
+          # Preprocess once so the log shows which toolset instance and
+          # MFC directory MSBuild actually resolves.
+          & $msbuild WinMTR.vcxproj /pp:"$env:RUNNER_TEMP\pp.xml" /nologo /v:q /p:Configuration=Release /p:Platform=${{ matrix.platform }} | Out-Null
+          Select-String -Path "$env:RUNNER_TEMP\pp.xml" -Pattern 'VCToolsInstallDir|VCToolsVersion|UseOfMfc' -SimpleMatch:$false |
+            Select-Object -First 8 | ForEach-Object { Write-Host ("pp: " + $_.Line.Trim()) }
           & $msbuild WinMTR.sln /p:Configuration=Release /p:Platform=${{ matrix.platform }} /m /v:minimal /nologo
           exit $LASTEXITCODE
 
