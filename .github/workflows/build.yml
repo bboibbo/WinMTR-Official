@@ -25,35 +25,37 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Add MSBuild to PATH
-        uses: microsoft/setup-msbuild@v2
-
-      # The windows-latest runner image ships Visual Studio without the MFC
-      # component, and this project statically links MFC. Install it into
-      # the existing VS instance (no-op if the image ever ships it again).
-      - name: Install MFC component
+      # The runner image's Visual Studio ships without MFC, and this project
+      # links MFC statically. Install standalone VS2022 Build Tools (v143
+      # toolset + MFC) into a fixed space-free path and build with that
+      # instance's MSBuild, so we do not depend on what the image contains.
+      - name: Install Build Tools with MFC
         shell: pwsh
         run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $installPath = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
-          if (-not $installPath) { throw "vswhere found no Visual Studio instance" }
-          Write-Host "Visual Studio at: $installPath"
-          $hasMfc = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.MFC -property installationPath
-          if ($hasMfc) {
-            Write-Host "MFC already present, skipping install"
-          } else {
-            $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
-            $p = Start-Process -FilePath $setup -ArgumentList @(
-              'modify', '--installPath', $installPath,
-              '--add', 'Microsoft.VisualStudio.Component.VC.MFC',
-              '--quiet', '--norestart', '--wait'
-            ) -Wait -PassThru
-            Write-Host "setup.exe exit code: $($p.ExitCode)"
-            if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { exit $p.ExitCode }
+          $bootstrapper = "$env:RUNNER_TEMP\vs_BuildTools.exe"
+          Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/vs_BuildTools.exe" -OutFile $bootstrapper
+          $argList = @(
+            'install', '--installPath', 'C:\BT',
+            '--add', 'Microsoft.VisualStudio.Workload.VCTools',
+            '--includeRecommended',
+            '--add', 'Microsoft.VisualStudio.Component.VC.MFC',
+            '--quiet', '--norestart', '--wait', '--nocache'
+          )
+          $p = Start-Process -FilePath $bootstrapper -ArgumentList $argList -Wait -PassThru
+          Write-Host "installer exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {
+            Get-ChildItem "$env:TEMP\dd_*.log" -ErrorAction SilentlyContinue |
+              ForEach-Object { Get-Content $_.FullName -Tail 50 -ErrorAction SilentlyContinue }
+            exit 1
           }
 
       - name: Build
-        run: msbuild WinMTR.sln /p:Configuration=Release /p:Platform=${{ matrix.platform }} /m /v:minimal /nologo
+        shell: pwsh
+        run: |
+          $msbuild = 'C:\BT\MSBuild\Current\Bin\MSBuild.exe'
+          if (-not (Test-Path $msbuild)) { throw "MSBuild not found at $msbuild" }
+          & $msbuild WinMTR.sln /p:Configuration=Release /p:Platform=${{ matrix.platform }} /m /v:minimal /nologo
+          exit $LASTEXITCODE
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
