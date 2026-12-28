@@ -260,11 +260,22 @@ void TraceThread(void *p)
 							achReqData, (WORD)nDataLen, &stIPInfo,
 							achRepData6, sizeof(achRepData6), ECHO_REPLY_TIMEOUT);
 			if (dwReplyCount != 0) {
-				PICMPV6_ECHO_REPLY reply = (PICMPV6_ECHO_REPLY)achRepData6;
-				replyStatus = reply->Status;
-				replyRtt = reply->RoundTripTime;
-				memcpy(&reply_addr, &reply->Address, sizeof(sockaddr_in6));
-				reply_len = sizeof(sockaddr_in6);
+				// The reply address is an IPV6_ADDRESS_EX; convert it field
+				// by field into a sockaddr_in6.
+				PICMPV6_ECHO_REPLY reply = Icmp6ParseReplies(achRepData6, sizeof(achRepData6));
+				if (reply != NULL) {
+					replyStatus = reply->Status;
+					replyRtt = reply->RoundTripTime;
+					sockaddr_in6 *a6 = (sockaddr_in6 *)&reply_addr;
+					a6->sin6_family = AF_INET6;
+					a6->sin6_port = 0;
+					a6->sin6_flowinfo = 0;
+					memcpy(&a6->sin6_addr, reply->Address.sin6_addr, sizeof(a6->sin6_addr));
+					a6->sin6_scope_id = reply->Address.sin6_scope_id;
+					reply_len = sizeof(sockaddr_in6);
+				} else {
+					dwReplyCount = 0;
+				}
 			}
 		}
 
