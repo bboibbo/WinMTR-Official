@@ -150,7 +150,7 @@ BOOL WinMTRDialog::OnInitDialog()
 			return FALSE;
 		}
 
-		m_pWndButton->SetURL("http://www.appnor.com/?utm_source=winmtr&utm_medium=desktop&utm_campaign=software");
+		m_pWndButton->SetURL(_T("http://www.appnor.com/?utm_source=winmtr&utm_medium=desktop&utm_campaign=software"));
 			
 		if(!statusBar.AddPane(1234,1)) {
 			AfxMessageBox(_T("Pane index out of range\nor pane with same ID already exists in the status bar"), MB_ICONERROR);
@@ -223,7 +223,7 @@ BOOL WinMTRDialog::InitRegistry()
 	LONG r;
 
 	r = RegCreateKeyEx(	HKEY_CURRENT_USER,
-					"Software\\WinMTR",
+					_T("Software\\WinMTR"),
 					0,
 					NULL,
 					REG_OPTION_NON_VOLATILE,
@@ -239,7 +239,7 @@ BOOL WinMTRDialog::InitRegistry()
 	RegSetValueEx(hKey,_T("HomePage"), 0, REG_SZ, (const unsigned char *)WINMTR_HOMEPAGE, (DWORD)(_tcslen(WINMTR_HOMEPAGE)+1)*sizeof(TCHAR));
 
 	r = RegCreateKeyEx(	HKEY_CURRENT_USER,
-					"Software\\WinMTR\\Config",
+					_T("Software\\WinMTR\\Config"),
 					0,
 					NULL,
 					REG_OPTION_NON_VOLATILE,
@@ -281,12 +281,12 @@ BOOL WinMTRDialog::InitRegistry()
 		tmp_dword = (DWORD)(interval * 1000);
 		RegSetValueEx(hKey_v,_T("Interval"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 	} else {
-		if(!hasIntervalFromCmdLine) interval = ClampInterval((float)tmp_dword / 1000.0);
+		if(!hasIntervalFromCmdLine) interval = ClampInterval((float)(tmp_dword / 1000.0));
 	}
 	RegCloseKey(hKey_v);
 
 	r = RegCreateKeyEx(	HKEY_CURRENT_USER,
-					"Software\\WinMTR\\LRU",
+					_T("Software\\WinMTR\\LRU"),
 					0,
 					NULL,
 					REG_OPTION_NON_VOLATILE,
@@ -496,7 +496,7 @@ void WinMTRDialog::OnDblclkList(NMHDR* pNMHDR, LRESULT* pResult)
 // WinMTRDialog::SetHostName
 //
 //*****************************************************************************
-void WinMTRDialog::SetHostName(const char *host)
+void WinMTRDialog::SetHostName(const TCHAR *host)
 {
 	m_autostart = 1;
 	_tcsncpy(msz_defaulthostname,host,sizeof(msz_defaulthostname)/sizeof(TCHAR)-1);
@@ -582,7 +582,7 @@ void WinMTRDialog::OnRestart()
 				DWORD tmp_dword;
 				TCHAR key_name[20];
 
-				if(RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\WinMTR\\LRU", 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
+				if(RegOpenKeyEx(HKEY_CURRENT_USER, _T("Software\\WinMTR\\LRU"), 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
 					if(nrLRU >= maxLRU)
 						nrLRU = 0;
 
@@ -627,7 +627,7 @@ void WinMTRDialog::OnOptions()
 		DWORD tmp_dword;
 		TCHAR key_name[20];
 
-		if(RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\WinMTR\\Config", 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
+		if(RegOpenKeyEx(HKEY_CURRENT_USER, _T("Software\\WinMTR\\Config"), 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
 			tmp_dword = pingsize;
 			RegSetValueEx(hKey,_T("PingSize"), 0, REG_DWORD, (const unsigned char *)&tmp_dword, sizeof(DWORD));
 			tmp_dword = maxLRU;
@@ -639,7 +639,7 @@ void WinMTRDialog::OnOptions()
 			RegCloseKey(hKey);
 		}
 		if(maxLRU<nrLRU) {
-			if(RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\WinMTR\\LRU", 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
+			if(RegOpenKeyEx(HKEY_CURRENT_USER, _T("Software\\WinMTR\\LRU"), 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
 				for(int i = maxLRU; i<=nrLRU; i++) {
 						_stprintf(key_name, _T("Host%d"), i);
 						RegDeleteValue(hKey,key_name);
@@ -1010,7 +1010,7 @@ void WinMTRDialog::ClearHistory()
 	DWORD tmp_dword;
 	TCHAR key_name[20];
 
-	if(RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\WinMTR\\LRU", 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
+	if(RegOpenKeyEx(HKEY_CURRENT_USER, _T("Software\\WinMTR\\LRU"), 0, KEY_ALL_ACCESS, &hKey) == ERROR_SUCCESS) {
 		for(int i = 0; i<=nrLRU; i++) {
 			_stprintf(key_name, _T("Host%d"), i);
 			RegDeleteValue(hKey,key_name);
@@ -1110,7 +1110,7 @@ void WinMTRDialog::Transit(STATES new_state)
 	switch(transition) {
 		case IDLE_TO_TRACING:
 			m_buttonStart.EnableWindow(FALSE);
-			m_buttonStart.SetWindowText("Stop");
+			m_buttonStart.SetWindowText(_T("Stop"));
 			m_comboHost.EnableWindow(FALSE);
 			m_buttonOptions.EnableWindow(FALSE);
 			statusBar.SetPaneText(0, _T("Double click on host name for more information."));
@@ -1123,7 +1123,7 @@ void WinMTRDialog::Transit(STATES new_state)
 		case STOPPING_TO_IDLE:
 			m_buttonStart.EnableWindow(TRUE);
 			statusBar.SetPaneText(0, CString(MAKEINTRESOURCE(IDS_STRING_SB_NAME)) );
-			m_buttonStart.SetWindowText("Start");
+			m_buttonStart.SetWindowText(_T("Start"));
 			m_comboHost.EnableWindow(TRUE);
 			m_buttonOptions.EnableWindow(TRUE);
 			m_comboHost.SetFocus();

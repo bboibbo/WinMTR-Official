@@ -33,7 +33,7 @@ As you can see, WinMTR requires no other installation effort.
 2. Write the name or IP of the host (e.g. `github.com`)
 3. Press the **Options** button to configure ping size, host history size and ping interval (the defaults are OK)
 4. Push the **Start** button and wait
-5. Copy or export the results in text or HTML format — useful if you want to document or file a complaint with your ISP
+5. Copy or export the results in text, HTML or CSV format — useful if you want to document or file a complaint with your ISP
 6. Click on **Clear History** to remove the hosts you have previously traced
 
 ### Command Line
@@ -57,6 +57,7 @@ Please report it to us to make sure it's not a bug in the application.
 
 | Date | Version | Changes |
 |------|---------|---------|
+| 2026-12-29 | — | Migrated build to VS2022 with GitHub Actions CI. Unicode UI, IPv6 support (IcmpSendEcho2/Icmp6SendEcho2 via iphlpapi), CSV export, and a batch of security and stability fixes. |
 | 2025-11-26 | — | Homepage moved to WinMTR.net and development repository to GitHub. Still looking for developers. |
 | 2011-01-31 | v0.92 | Fixed reporting errors for very slow connections |
 | 2011-01-11 | v0.91 | Released under GPL v2 by popular request |
