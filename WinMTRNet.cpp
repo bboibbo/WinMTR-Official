@@ -53,7 +53,6 @@ WinMTRNet::WinMTRNet(WinMTRDialog *wp) {
 	tracing=false;
 	initialized = false;
 	wmtrdlg = wp;
-	hICMP = INVALID_HANDLE_VALUE;
 	memset(&last_remote_addr, 0, sizeof(last_remote_addr));
 	last_remote_len = 0;
 	memset(&v6_source, 0, sizeof(v6_source));
@@ -73,11 +72,6 @@ WinMTRNet::WinMTRNet(WinMTRDialog *wp) {
 WinMTRNet::~WinMTRNet()
 {
 	if(initialized) {
-		if(hICMP != INVALID_HANDLE_VALUE) {
-			IcmpCloseHandle(hICMP);
-			hICMP = INVALID_HANDLE_VALUE;
-		}
-
 		// Shut down...
 		WSACleanup();
 
@@ -145,9 +139,21 @@ void WinMTRNet::DoTrace(const sockaddr_storage &address, int address_len)
 	last_remote_len = address_len;
 
 	if (address.ss_family == AF_INET) {
-		hICMP = IcmpCreateFile();
+		// probe that the IPv4 echo API is available
+		HANDLE probe = IcmpCreateFile();
+		if (probe == INVALID_HANDLE_VALUE) {
+			tracing = false;
+			return;
+		}
+		IcmpCloseHandle(probe);
 	} else if (address.ss_family == AF_INET6) {
-		hICMP = Icmp6CreateFile();
+		// probe that the IPv6 echo API is available
+		HANDLE probe = Icmp6CreateFile();
+		if (probe == INVALID_HANDLE_VALUE) {
+			tracing = false;
+			return;
+		}
+		IcmpCloseHandle(probe);
 		// Find the local source address the OS would use for this target;
 		// fall back to the unspecified address if the probe fails.
 		if (!DetermineV6Source((const sockaddr_in6 *)&address, &v6_source)) {
@@ -155,15 +161,14 @@ void WinMTRNet::DoTrace(const sockaddr_storage &address, int address_len)
 			v6_source.sin6_family = AF_INET6;
 		}
 	} else {
-		hICMP = INVALID_HANDLE_VALUE;
-	}
-
-	if (hICMP == INVALID_HANDLE_VALUE) {
 		tracing = false;
 		return;
 	}
 
-	// one thread per TTL value
+	// one thread per TTL value. Each thread owns its private ICMP handle:
+	// iphlpapi does not isolate concurrent IcmpSendEcho2 calls made on one
+	// shared handle, and replies get cross-delivered between them (the
+	// legacy ICMP.DLL tolerated this pattern, the replacement does not).
 	for(int i = 0; i < MAX_HOPS; i++) {
 		trace_thread *current = new trace_thread;
 		current->address = address;
@@ -174,9 +179,6 @@ void WinMTRNet::DoTrace(const sockaddr_storage &address, int address_len)
 	}
 
 	WaitForMultipleObjects(MAX_HOPS, hThreads, TRUE, INFINITE);
-
-	IcmpCloseHandle(hICMP);
-	hICMP = INVALID_HANDLE_VALUE;
 }
 
 void WinMTRNet::StopTrace()
@@ -189,6 +191,15 @@ void TraceThread(void *p)
 	trace_thread* current = (trace_thread*)p;
 	WinMTRNet *wmtrnet = current->winmtr;
 	TRACE_MSG(_T("Thread with TTL=") << current->ttl << _T(" started."));
+
+	// Private ICMP handle for this thread: concurrent IcmpSendEcho2 calls
+	// on a shared handle cross-deliver each other's replies.
+	HANDLE hICMP = (current->address.ss_family == AF_INET)
+		? IcmpCreateFile() : Icmp6CreateFile();
+	if (hICMP == INVALID_HANDLE_VALUE) {
+		delete current;
+		_endthread();
+	}
 
 	char			achReqData[8192];
 	int				nDataLen							= wmtrnet->wmtrdlg->pingsize;
@@ -240,7 +251,7 @@ void TraceThread(void *p)
 
 		if (current->address.ss_family == AF_INET) {
 			const sockaddr_in *dst = (const sockaddr_in *)&current->address;
-			dwReplyCount = IcmpSendEcho2(wmtrnet->hICMP, NULL, NULL, NULL,
+			dwReplyCount = IcmpSendEcho2(hICMP, NULL, NULL, NULL,
 							dst->sin_addr.s_addr,
 							achReqData, (WORD)nDataLen, &stIPInfo,
 							achRepData4, sizeof(achRepData4), ECHO_REPLY_TIMEOUT);
@@ -255,7 +266,7 @@ void TraceThread(void *p)
 			}
 		} else {
 			sockaddr_in6 source = wmtrnet->v6_source;
-			dwReplyCount = Icmp6SendEcho2(wmtrnet->hICMP, NULL, NULL, NULL,
+			dwReplyCount = Icmp6SendEcho2(hICMP, NULL, NULL, NULL,
 							&source, (sockaddr_in6 *)&current->address,
 							achReqData, (WORD)nDataLen, &stIPInfo,
 							achRepData6, sizeof(achRepData6), ECHO_REPLY_TIMEOUT);
@@ -363,6 +374,7 @@ void TraceThread(void *p)
 
 	TRACE_MSG(_T("Thread with TTL=") << current->ttl << _T(" stopped."));
 
+	IcmpCloseHandle(hICMP);
 	delete current;
 	_endthread();
 }

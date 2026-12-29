@@ -75,7 +75,6 @@ public:
 	WinMTRDialog		*wmtrdlg;
 	bool				tracing;
 	bool				initialized;
-	HANDLE				hICMP;				// per-trace, created in DoTrace
 	sockaddr_storage	last_remote_addr;	// traced target address
 	int					last_remote_len;
 	sockaddr_in6		v6_source;			// source address for Icmp6SendEcho2
